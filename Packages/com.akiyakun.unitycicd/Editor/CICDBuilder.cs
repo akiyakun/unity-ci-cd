@@ -521,21 +521,28 @@ namespace UnityCICD.Editor
             {
                 List<string> scenes = new List<string>();
 
+                // メニュー用の Separator と、シーンの参照が切れたもの(パスが空)はビルドに入れない
+                // (空のパスを渡すと BuildPipeline が "'' is an incorrect path" で失敗する)
+                void AddScene(BuildSettingsScriptableObject.SceneInfo sceneInfo)
+                {
+                    if (sceneInfo.Type == BuildSettingsScriptableObject.SceneType.Separator) return;
+                    if (string.IsNullOrEmpty(sceneInfo.SceneAssetPath))
+                    {
+                        Debug.LogWarning($"[Build] Scene is not set. Skipped: {sceneInfo.Name}");
+                        return;
+                    }
+                    scenes.Add(sceneInfo.SceneAssetPath);
+                }
+
                 // 必須シーンをリストに追加
                 // scenes.AddRange(Config.BuildSettings.GetRequiredScenePathArray());
-                Config.BuildSettings.CreateSortedRequiredSceneInfoList().ForEach(sceneInfo =>
-                {
-                    scenes.Add(sceneInfo.SceneAssetPath);
-                });
+                Config.BuildSettings.CreateSortedRequiredSceneInfoList().ForEach(AddScene);
 
                 // InAppDebugシーンをリストに追加
                 if (BuildOptions.HasOption(CICDPlatformBuildOptions.InAppDebug))
                 {
                     // scenes.AddRange(Config.BuildSettings.GetInAppDebugScenePathArray());
-                    Config.BuildSettings.CreateSortedInAppDebugSceneInfoList().ForEach(sceneInfo =>
-                    {
-                        scenes.Add(sceneInfo.SceneAssetPath);
-                    });
+                    Config.BuildSettings.CreateSortedInAppDebugSceneInfoList().ForEach(AddScene);
                 }
 
                 bpo.scenes = scenes.ToArray();
