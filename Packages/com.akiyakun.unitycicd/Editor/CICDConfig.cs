@@ -79,6 +79,8 @@ namespace UnityCICD.Editor
                     Debug.Assert(buildSettings.RequiredSceneList.Count > 0);
                     foreach (var sceneInfo in buildSettings.RequiredSceneList)
                     {
+                        // Separatorは無視
+                        if (sceneInfo.Type == BuildSettingsScriptableObject.SceneType.Separator) continue;
                         Debug.Assert(sceneInfo.SceneAsset != null, "Required scene is null reference");
                     }
                 }
