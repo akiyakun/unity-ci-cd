@@ -238,7 +238,7 @@ namespace UnityCICD.Editor
                 {
                     AddSeparator("Separator", priority += 10);
                 }
-                else
+                else if (string.IsNullOrEmpty(sceneInfo.SceneAssetPath) == false)
                 {
                     AddSceneMenuItem(sceneInfo, ++priority, menuRootName, onBeforeOpenAdditiveScene);
                 }
@@ -253,7 +253,8 @@ namespace UnityCICD.Editor
                 {
                     AddSeparator("Separator", priority += 10);
                 }
-                else
+                // シーンの参照が切れたもの(パスが空)はメニューに出さない(開けないため)
+                else if (string.IsNullOrEmpty(sceneInfo.SceneAssetPath) == false)
                 {
                     AddSceneMenuItem(sceneInfo, ++priority, menuRootName, onBeforeOpenAdditiveScene);
                 }

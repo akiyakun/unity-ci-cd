@@ -275,6 +275,13 @@ namespace UnityCICD.Editor
             {
                 SettingBuildPlayerOptions(BuildOptions, ref bpo);
 
+                // 必須シーンの参照が切れている、または入れるシーンが 1 つも無いときはビルドしない
+                if (hasRequiredSceneError || bpo.scenes == null || bpo.scenes.Length == 0)
+                {
+                    LogError("[Build] Scene list is invalid. Check RequiredSceneList in BuildSettings.");
+                    return result;
+                }
+
                 result.BuildDirectory = WorkingBuildDirectory;
 
                 // ロケーションパスの設定はココで…
@@ -495,6 +502,9 @@ namespace UnityCICD.Editor
             settingsFileSnapshot.Restore();
         }
 
+        // SettingBuildPlayerOptions() で、必須シーンの参照が切れていたか
+        bool hasRequiredSceneError = false;
+
         // ビルドプレイヤーオプション設定
         public void SettingBuildPlayerOptions(CICDBuildOptions options, ref BuildPlayerOptions bpo)
         {
@@ -520,15 +530,26 @@ namespace UnityCICD.Editor
 
             {
                 List<string> scenes = new List<string>();
+                hasRequiredSceneError = false;
 
-                // メニュー用の Separator と、シーンの参照が切れたもの(パスが空)はビルドに入れない
-                // (空のパスを渡すと BuildPipeline が "'' is an incorrect path" で失敗する)
-                void AddScene(BuildSettingsScriptableObject.SceneInfo sceneInfo)
+                // メニュー用の Separator はビルドに入れない
+                // シーンの参照が切れたもの(パスが空)も入れない(空のパスを渡すと BuildPipeline が "'' is an incorrect path" で失敗する)
+                //   必須シーンはエラーにしてビルドを止める(_Build())。InAppDebug のシーンは警告を出して飛ばす
+                void AddScene(BuildSettingsScriptableObject.SceneInfo sceneInfo, bool required)
                 {
                     if (sceneInfo.Type == BuildSettingsScriptableObject.SceneType.Separator) return;
                     if (string.IsNullOrEmpty(sceneInfo.SceneAssetPath))
                     {
-                        Debug.LogWarning($"[Build] Scene is not set. Skipped: {sceneInfo.Name}");
+                        string message = $"[Build] Scene is not set: {(required ? "RequiredSceneList" : "InAppDebugSceneList")} Priority={sceneInfo.Priority} Name={sceneInfo.Name}";
+                        if (required)
+                        {
+                            LogError(message);
+                            hasRequiredSceneError = true;
+                        }
+                        else
+                        {
+                            Debug.LogWarning(message + " (skipped)");
+                        }
                         return;
                     }
                     scenes.Add(sceneInfo.SceneAssetPath);
@@ -536,13 +557,13 @@ namespace UnityCICD.Editor
 
                 // 必須シーンをリストに追加
                 // scenes.AddRange(Config.BuildSettings.GetRequiredScenePathArray());
-                Config.BuildSettings.CreateSortedRequiredSceneInfoList().ForEach(AddScene);
+                Config.BuildSettings.CreateSortedRequiredSceneInfoList().ForEach(sceneInfo => AddScene(sceneInfo, true));
 
                 // InAppDebugシーンをリストに追加
                 if (BuildOptions.HasOption(CICDPlatformBuildOptions.InAppDebug))
                 {
                     // scenes.AddRange(Config.BuildSettings.GetInAppDebugScenePathArray());
-                    Config.BuildSettings.CreateSortedInAppDebugSceneInfoList().ForEach(AddScene);
+                    Config.BuildSettings.CreateSortedInAppDebugSceneInfoList().ForEach(sceneInfo => AddScene(sceneInfo, false));
                 }
 
                 bpo.scenes = scenes.ToArray();
