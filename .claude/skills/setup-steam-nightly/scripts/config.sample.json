@@ -8,6 +8,7 @@
   "build_args": ["--platform", "StandaloneWindows64", "--buildmode", "Debug", "--inappdebug"],
   "build_output": "build/debug/Win_IL2CPP",
   "unity_timeout_minutes": 180,
+  "steam_timeout_minutes": 60,
   "clean_exclude": ["Library/"],
   "keep_logs": 30,
   "steam": {

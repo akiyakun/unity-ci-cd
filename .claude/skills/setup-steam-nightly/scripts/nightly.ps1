@@ -44,10 +44,12 @@ $Config = (Resolve-Path $Config).Path
 $cfg = Get-Content -Raw -Encoding UTF8 $Config | ConvertFrom-Json
 
 function Get-Opt($obj, [string]$name, $default) {
-    if ($null -ne $obj -and $obj.PSObject.Properties.Name -contains $name -and $null -ne $obj.$name -and "$($obj.$name)" -ne '') {
-        return $obj.$name
+    if ($null -ne $obj -and $obj.PSObject.Properties.Name -contains $name) {
+        $v = $obj.$name
+        # 未設定とみなすのは null と空文字だけ(空の配列 [] は「何も無し」という指定として通す)
+        if ($null -ne $v -and -not ($v -is [string] -and $v -eq '')) { return , $v }
     }
-    return $default
+    return , $default
 }
 
 # 作業フォルダ(既定は config.json のあるフォルダ)
@@ -61,11 +63,12 @@ foreach ($d in @($LogDir, $StateDir, $SteamDir)) { New-Item -ItemType Directory 
 $Branch        = Get-Opt $cfg 'branch' 'main'
 $ProjectSubdir = Get-Opt $cfg 'project_subdir' '.'
 $ExecuteMethod = Get-Opt $cfg 'execute_method' 'CI.Build'
-$BuildArgs     = @(Get-Opt $cfg 'build_args' @())
+[string[]]$BuildArgs    = Get-Opt $cfg 'build_args' @()
 $BuildOutput   = Get-Opt $cfg 'build_output' ''
 $TimeoutMin    = [int](Get-Opt $cfg 'unity_timeout_minutes' 180)
+$SteamTimeoutMin = [int](Get-Opt $cfg 'steam_timeout_minutes' 60)
 $KeepLogs      = [int](Get-Opt $cfg 'keep_logs' 30)
-$CleanExclude  = @(Get-Opt $cfg 'clean_exclude' @('Library/'))
+[string[]]$CleanExclude = Get-Opt $cfg 'clean_exclude' @('Library/')
 
 $Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $LogFile = Join-Path $LogDir "$Stamp.log"
@@ -120,10 +123,13 @@ function Join-ProcessArgs([string[]]$list) {
 $LockFile = Join-Path $StateDir 'running.lock'
 $lockStream = $null
 $exitCode = 0
+$ErrorFile = Join-Path $StateDir 'last_error.txt'
+$recordError = $true
 try {
     try {
         $lockStream = [System.IO.File]::Open($LockFile, 'OpenOrCreate', 'ReadWrite', 'None')
     } catch {
+        $recordError = $false   # 動いている側の結果を消さないよう、last_error.txt には書かない
         throw "別の実行が動いています($LockFile)"
     }
 
@@ -159,9 +165,10 @@ try {
     Write-Step "origin/$Branch = $shortSha $subject"
 
     $lastFile = Join-Path $StateDir 'last_uploaded.txt'
-    $lastSha = if (Test-Path $lastFile) { (Get-Content $lastFile -Raw).Trim() } else { '' }
+    $lastSha = if (Test-Path $lastFile) { "$(Get-Content $lastFile -Raw)".Trim() } else { '' }
     if (-not $Force -and $lastSha -eq $remoteSha) {
         Write-Step '前回アップロードから変更がないので終わります'
+        Remove-Item $ErrorFile -Force -ErrorAction SilentlyContinue
         return
     }
 
@@ -218,7 +225,12 @@ try {
     $unityPath = Get-Opt $cfg 'unity_path' ''
     if (-not $unityPath) {
         # ProjectVersion.txt のバージョンの Editor を Unity Hub の既定の場所から探す
-        $verLine = Select-String -Path (Join-Path $ProjectDir 'ProjectSettings\ProjectVersion.txt') -Pattern '^m_EditorVersion:\s*(\S+)' | Select-Object -First 1
+        $verFile = Join-Path $ProjectDir 'ProjectSettings\ProjectVersion.txt'
+        $verLine = $null
+        if (Test-Path $verFile) {
+            $verLine = Select-String -Path $verFile -Pattern '^m_EditorVersion:\s*(\S+)' | Select-Object -First 1
+        }
+        if (-not $verLine) { throw "Unity のバージョンを読めません: $verFile (project_subdir を確かめてください)" }
         $ver = $verLine.Matches[0].Groups[1].Value
         $hubRoot = Get-Opt $cfg 'unity_hub_editor_root' 'C:\Program Files\Unity\Hub\Editor'
         $unityPath = Join-Path $hubRoot "$ver\Editor\Unity.exe"
@@ -227,7 +239,8 @@ try {
     if (-not (Test-Path $unityPath)) { throw "Unity が見つかりません: $unityPath (Unity Hub でこのバージョンを入れてください)" }
 
     if ($BuildOutput) {
-        $outDir = Join-Path $ProjectDir $BuildOutput
+        # 相対パスは Unity プロジェクトからの相対。絶対パスはそのまま使う
+        $outDir = if ([IO.Path]::IsPathRooted($BuildOutput)) { $BuildOutput } else { Join-Path $ProjectDir $BuildOutput }
         if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
     }
 
@@ -238,6 +251,7 @@ try {
     Write-Step ("> Unity {0}" -f (Join-ProcessArgs $unityArgs))
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $proc = Start-Process -FilePath $unityPath -ArgumentList (Join-ProcessArgs $unityArgs) -PassThru -WindowStyle Hidden
+    $null = $proc.Handle   # 先にハンドルを取っておかないと、終了後に ExitCode が読めないことがある
     if (-not $proc.WaitForExit($TimeoutMin * 60 * 1000)) {
         Write-Step "Unity が $TimeoutMin 分で終わらないので止めます"
         & taskkill /PID $proc.Id /T /F | Out-Null
@@ -261,6 +275,7 @@ try {
     $steam = Get-Opt $cfg 'steam' $null
     if ($SkipUpload -or $null -eq $steam -or -not (Get-Opt $steam 'enabled' $true)) {
         Write-Step 'Steam へのアップロードはしません'
+        Remove-Item $ErrorFile -Force -ErrorAction SilentlyContinue
         return
     }
     if (-not $BuildOutput) { throw 'steam を使うときは build_output を設定してください' }
@@ -269,7 +284,8 @@ try {
     if (-not (Test-Path $steamcmd)) { throw "steamcmd が見つかりません: $steamcmd" }
 
     $desc = "{0} {1} {2} {3}" -f (Get-Opt $steam 'description_prefix' 'nightly'), $Branch, $shortSha, (Get-Date -Format 'yyyy-MM-dd HH:mm')
-    $exclusions = (@(Get-Opt $steam 'exclude' @('*.pdb')) | ForEach-Object { "`t`t`t`"FileExclusion`" `"$_`"" }) -join "`r`n"
+    [string[]]$excludeList = Get-Opt $steam 'exclude' @('*.pdb')
+    $exclusions = ($excludeList | ForEach-Object { "`t`t`t`"FileExclusion`" `"$_`"" }) -join "`r`n"
     $setLive = Get-Opt $steam 'set_live' ''
     $vdf = @"
 "AppBuild"
@@ -299,17 +315,31 @@ $exclusions
     [System.IO.File]::WriteAllText($vdfPath, $vdf, (New-Object System.Text.UTF8Encoding($false)))
     Write-Step "vdf: $vdfPath"
 
-    # キャッシュ済みのログイン情報を使う(初回は steam-login.cmd で手動ログインしておく)
+    # キャッシュ済みのログイン情報を使う(初回は steam-login.ps1 で手動ログインしておく)。
+    # ログイン情報が切れていると steamcmd はパスワードを聞いてくるので、入力待ちで止まらないよう
+    # 標準入力を空にして起動し、時間がかかりすぎたら止める。
     $steamOut = Join-Path $LogDir "$Stamp-steamcmd.log"
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    & $steamcmd '+login' $steam.account '+run_app_build' $vdfPath '+quit' 2>&1 |
-        ForEach-Object { "$_" } | Tee-Object -FilePath $steamOut | Write-Host
-    $steamCode = $LASTEXITCODE
-    $ErrorActionPreference = $prev
-    $steamText = Get-Content $steamOut -Raw
-    if ($steamText -match 'Cached credentials not found|password:|Invalid Password|Steam Guard') {
-        throw 'steamcmd にログインできませんでした。steam-login.cmd で手動ログインし直してください'
+    $steamErr = Join-Path $LogDir "$Stamp-steamcmd-err.log"
+    $steamIn  = Join-Path $SteamDir 'empty-stdin.txt'
+    Set-Content -Path $steamIn -Value $null
+    $steamArgs = @('+login', $steam.account, '+run_app_build', $vdfPath, '+quit')
+    Write-Step ("> steamcmd {0}" -f (Join-ProcessArgs $steamArgs))
+    $sproc = Start-Process -FilePath $steamcmd -ArgumentList (Join-ProcessArgs $steamArgs) -PassThru -WindowStyle Hidden `
+        -RedirectStandardInput $steamIn -RedirectStandardOutput $steamOut -RedirectStandardError $steamErr
+    $null = $sproc.Handle   # 先にハンドルを取っておかないと、終了後に ExitCode が読めないことがある
+    $steamTimedOut = -not $sproc.WaitForExit($SteamTimeoutMin * 60 * 1000)
+    if ($steamTimedOut) {
+        Write-Step "steamcmd が $SteamTimeoutMin 分で終わらないので止めます"
+        & taskkill /PID $sproc.Id /T /F | Out-Null
     }
+    $sproc.WaitForExit()
+    $steamCode = $sproc.ExitCode
+    $steamText = "$(Get-Content $steamOut -Raw -ErrorAction SilentlyContinue)"
+    $steamText -split "`r?`n" | ForEach-Object { "  | $_" } | Write-Host
+    if ($steamText -match 'Cached credentials not found|password:|Invalid Password|Steam Guard') {
+        throw 'steamcmd にログインできませんでした。steam-login.ps1 で手動ログインし直してください'
+    }
+    if ($steamTimedOut) { throw "steamcmd timed out. ログ: $steamOut" }
     if ($steamCode -ne 0 -or $steamText -notmatch 'Successfully finished App(ID)? \d+ build') {
         throw "steamcmd failed (exit $steamCode). ログ: $steamOut"
     }
@@ -320,11 +350,14 @@ $exclusions
     } else {
         Write-Step 'プレビュービルドが通りました(何も送っていません)'
     }
+    Remove-Item $ErrorFile -Force -ErrorAction SilentlyContinue
 }
 catch {
     $exitCode = 1
     Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
-    Set-Content -Path (Join-Path $StateDir 'last_error.txt') -Value ("{0} {1}" -f (Get-Date -Format s), $_.Exception.Message) -Encoding UTF8
+    if ($recordError) {
+        Set-Content -Path $ErrorFile -Value ("{0} {1}" -f (Get-Date -Format s), $_.Exception.Message) -Encoding UTF8
+    }
 }
 finally {
     if ($lockStream) { $lockStream.Dispose() }

@@ -52,6 +52,8 @@ Copy-Item '<このスキル>\scripts\*.ps1' "$root\tools\steam-nightly" -Force
 ```
 `scripts/config.sample.json` をもとに `<root>\<name>\config.json` を作る(UTF-8、BOM なし)。
 `unity_path` を空にすると、毎回 ProjectVersion.txt のバージョンを Hub のフォルダから探す。
+`build_output` は Unity プロジェクトからの相対パス(絶対パスも書ける)。
+`unity_timeout_minutes`(既定 180)と `steam_timeout_minutes`(既定 60)を過ぎると Unity / steamcmd を止めて失敗にする。変えたら `register-tasks.ps1` を実行し直す(タスクの実行時間の上限をこの2つから決めているため)。
 Packages/ に libs/ などへのリンクを張ってから開くプロジェクト(etc/setup.bat と etc/symlinks.txt を使う形)は、
 `"package_links": "etc/symlinks.txt"` にする。nightly.ps1 が checkout のあとに同じリンクをジャンクションで張る
 (setup.bat は管理者に昇格するので無人では使えない。リンクが無いと埋め込みパッケージにならず、テスト用アセンブリが外れてコンパイルエラーになることがある)。
@@ -73,7 +75,7 @@ powershell -ExecutionPolicy Bypass -File C:\local\cicd\tools\steam-nightly\steam
 2. Steam のプレビュー: `nightly.ps1 -Config <config> -Force -Preview`(何も送らずに VDF とログインを確かめる)
 3. 本番: `nightly.ps1 -Config <config> -Force`。Steamworks のビルド一覧に `nightly <branch> <sha>` が出て、SetLive したブランチに入っていることを確かめてもらう。
 
-結果は `logs\<日時>.log` と `state\last_error.txt` で確認する。
+結果は `logs\<日時>.log` と `state\last_error.txt` で確認する。`last_error.txt` は失敗したときだけ作られ、次に成功(変更なしで終わる場合も含む)すると消える。
 
 ### 6. タスクを登録する
 ```powershell
@@ -84,6 +86,7 @@ powershell -ExecutionPolicy Bypass -File $root\tools\steam-nightly\register-task
 - `Start-ScheduledTask -TaskPath '\CICD\' -TaskName '<name> nightly'` で一度動かし、変更がなければ「変更がないので終わります」になることを確かめる。
 
 ## 注意
-- steamcmd のログイン情報が切れると `nightly.ps1` は「ログインできませんでした」で止まる。`steam-login.ps1` でログインし直してもらう。
+- steamcmd のログイン情報が切れると `nightly.ps1` は「ログインできませんでした」で止まる(標準入力を空にして起動するので、パスワードの入力待ちにはならない)。`steam-login.ps1` でログインし直してもらう。
 - 同じ PC で複数プロジェクトを動かすときは、時刻をずらして `register-tasks.ps1` を `-Name` を変えて実行する。同時実行は `state\running.lock` で防いでいる(プロジェクト単位)。
+- 自動ログオン後のロックは「起動から10分以内のログオン」のときだけ掛かる。起動時刻はシステムログの Kernel-Boot イベント 27 でも見ているので、高速スタートアップが有効でも動く。
 - パスワードを .bat や config.json に書かない。

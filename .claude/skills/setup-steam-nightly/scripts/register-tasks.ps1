@@ -27,12 +27,19 @@ $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
     -Argument ("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"{0}`" -Config `"{1}`"" -f $nightly, $Config) `
     -WorkingDirectory (Split-Path $Config -Parent)
 $trigger = New-ScheduledTaskTrigger -Daily -At $Time
+# タスクの実行時間の上限は、nightly.ps1 の中のタイムアウト(Unity + steamcmd)より長くする。
+# タスクスケジューラに先に止められると、失敗の記録(last_error.txt)が残らないため。
+$cfg = Get-Content -Raw -Encoding UTF8 $Config | ConvertFrom-Json
+$unityMin = 180; $steamMin = 60
+if ($cfg.PSObject.Properties.Name -contains 'unity_timeout_minutes' -and $cfg.unity_timeout_minutes) { $unityMin = [int]$cfg.unity_timeout_minutes }
+if ($cfg.PSObject.Properties.Name -contains 'steam_timeout_minutes' -and $cfg.steam_timeout_minutes) { $steamMin = [int]$cfg.steam_timeout_minutes }
+$limit = New-TimeSpan -Minutes ($unityMin + $steamMin + 60)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun `
-    -ExecutionTimeLimit (New-TimeSpan -Hours 5) -MultipleInstances IgnoreNew `
+    -ExecutionTimeLimit $limit -MultipleInstances IgnoreNew `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskPath $TaskFolder -TaskName "$Name nightly" -Action $action -Trigger $trigger `
     -Settings $settings -Principal $principal -Description "Unity build + Steam upload ($Config)" -Force | Out-Null
-Write-Host "registered: $TaskFolder$Name nightly ($Time)"
+Write-Host ("registered: {0}{1} nightly ({2}, limit {3:N0} min)" -f $TaskFolder, $Name, $Time, $limit.TotalMinutes)
 
 if ($LockAfterAutoLogon) {
     $lock = Join-Path $PSScriptRoot 'lock-after-autologon.ps1'
