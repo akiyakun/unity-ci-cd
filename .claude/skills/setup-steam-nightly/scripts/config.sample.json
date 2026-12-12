@@ -1,0 +1,23 @@
+{
+  "repo_url": "https://github.com/OWNER/REPO.git",
+  "branch": "main",
+  "git_credential": "gh",
+  "project_subdir": ".",
+  "unity_path": "",
+  "execute_method": "CI.Build",
+  "build_args": ["--platform", "StandaloneWindows64", "--buildmode", "Debug", "--inappdebug"],
+  "build_output": "build/debug/Win_IL2CPP",
+  "unity_timeout_minutes": 180,
+  "clean_exclude": ["Library/"],
+  "keep_logs": 30,
+  "steam": {
+    "enabled": true,
+    "steamcmd_path": "C:\\local\\cicd\\tools\\steamcmd\\steamcmd.exe",
+    "account": "STEAM_BUILD_ACCOUNT",
+    "app_id": "000000",
+    "depot_id": "000001",
+    "set_live": "develop",
+    "description_prefix": "nightly",
+    "exclude": ["*.pdb", "*DoNotShip*", "*DontShipItWithYourGame*"]
+  }
+}

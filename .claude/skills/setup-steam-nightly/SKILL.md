@@ -1,0 +1,89 @@
+---
+name: setup-steam-nightly
+description: Windows の PC に、Unity プロジェクトを毎日決まった時刻にビルドして Steam へアップロードする環境を作る。「Steam に毎日自動アップロード」「夜間ビルドを Steam に上げたい」「このPCを CI にして Steam に出す」などのときに使う。unitycicd パッケージ(CI.Build)を入れた Unity プロジェクトが対象。
+---
+
+# Steam 夜間ビルドのセットアップ
+
+Windows のタスクスケジューラで `scripts/nightly.ps1` を毎日動かし、
+対象ブランチに新しいコミットがあれば Unity でビルドして steamcmd で Steam にアップロードします。
+GitHub Actions などの runner は使わず、この PC だけで完結します。
+
+## できあがる構成
+
+```
+<CICD_ROOT>\                       例: C:\local\cicd
+  tools\steam-nightly\             scripts\ の中身をコピーしたもの(全プロジェクト共通)
+  tools\steamcmd\steamcmd.exe      steamcmd(ログイン情報もここにキャッシュされる)
+  <name>\                          プロジェクトごとのフォルダ 例: itomon-survivors
+    config.json                    設定
+    repo\                          clone したリポジトリ(Library は残してビルドを速くする)
+    logs\                          実行ログ・Unity ログ・steamcmd ログ
+    state\last_uploaded.txt        最後にアップロードしたコミット
+    state\last_error.txt           最後に失敗した理由
+    steam\                         生成した app_build_*.vdf と steamcmd の出力
+```
+
+タスクスケジューラには `\CICD\<name> nightly`(毎日)と `\CICD\Lock after auto logon`(自動ログオン後にロック)が入ります。
+
+## 手順
+
+ユーザーの文章は日本語で書く。パスワードや Steam Guard コードは Claude が入力してはいけないので、その部分はユーザーにコマンドを渡して実行してもらう。
+
+### 1. 現状を調べる
+- `git`、`git lfs`、`gh auth status`(private リポジトリなら clone できるか)
+- Unity Hub の Editor(`C:\Program Files\Unity\Hub\Editor\<ver>`)と、対象ブランチの `ProjectSettings/ProjectVersion.txt` のバージョンが合っているか。IL2CPP なら Visual Studio の C++ ワークロード(`vswhere -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64`)
+- 既存の steamcmd や ContentBuilder の `scripts\*.vdf`(AppID / DepotID / SetLive の手がかり)
+- プロジェクトの `Packages/manifest.json` に `com.akiyakun.unitycicd` が入っているか(`-executeMethod CI.Build` を使う)
+- 電源設定(スリープ)と自動ログオンの状態
+
+### 2. ユーザーに確認する(分からないものだけ)
+- リポジトリ URL、対象ブランチ(既定 main)、Unity プロジェクトのサブフォルダ
+- ビルドの種類: `build_args`(例 `--platform StandaloneWindows64 --buildmode Debug --inappdebug`)と出力先 `build_output`(Debug + IL2CPP なら `build/debug/Win_IL2CPP`)
+- Steam: ビルド用アカウント名、AppID、DepotID、SetLive するブランチ(default ブランチには SetLive できないので beta ブランチ名)
+- 実行時刻(既定 05:00)
+- 自動ログオン+ロックにするか(タスクは「ログオン中のみ実行」で登録するので、PC はそのユーザーでログオンしている必要がある)
+
+### 3. ファイルを置く
+```powershell
+$root = 'C:\local\cicd'
+New-Item -ItemType Directory -Force "$root\tools\steam-nightly", "$root\<name>" | Out-Null
+Copy-Item '<このスキル>\scripts\*.ps1' "$root\tools\steam-nightly" -Force
+```
+`scripts/config.sample.json` をもとに `<root>\<name>\config.json` を作る(UTF-8、BOM なし)。
+`unity_path` を空にすると、毎回 ProjectVersion.txt のバージョンを Hub のフォルダから探す。
+Packages/ に libs/ などへのリンクを張ってから開くプロジェクト(etc/setup.bat と etc/symlinks.txt を使う形)は、
+`"package_links": "etc/symlinks.txt"` にする。nightly.ps1 が checkout のあとに同じリンクをジャンクションで張る
+(setup.bat は管理者に昇格するので無人では使えない。リンクが無いと埋め込みパッケージにならず、テスト用アセンブリが外れてコンパイルエラーになることがある)。
+private な GitHub リポジトリは `"git_credential": "gh"` にして、`gh auth login` 済みのログインで clone・fetch・git lfs を通す
+(Git Credential Manager は無人実行だとダイアログを出そうとして失敗するため。nightly.ps1 は `GCM_INTERACTIVE=Never` でダイアログを止めている)。
+
+### 4. steamcmd
+```powershell
+powershell -ExecutionPolicy Bypass -File $root\tools\steam-nightly\install-steamcmd.ps1 -Dest $root\tools\steamcmd [-From <既存の steamcmd.exe>]
+```
+`-From` が無いと Valve の公式 zip をダウンロードするので、その前にユーザーに確認する。
+続けてユーザーに次を実行してもらい、パスワードと Steam Guard コードを入れてもらう(`Steam>` が出たら `quit`)。
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\local\cicd\tools\steam-nightly\steam-login.ps1 -Config C:\local\cicd\<name>\config.json
+```
+
+### 5. 動作確認
+1. ビルドだけ: `nightly.ps1 -Config <config> -Force -SkipUpload`(初回は Library の作成で時間がかかる)
+2. Steam のプレビュー: `nightly.ps1 -Config <config> -Force -Preview`(何も送らずに VDF とログインを確かめる)
+3. 本番: `nightly.ps1 -Config <config> -Force`。Steamworks のビルド一覧に `nightly <branch> <sha>` が出て、SetLive したブランチに入っていることを確かめてもらう。
+
+結果は `logs\<日時>.log` と `state\last_error.txt` で確認する。
+
+### 6. タスクを登録する
+```powershell
+powershell -ExecutionPolicy Bypass -File $root\tools\steam-nightly\register-tasks.ps1 -Config $root\<name>\config.json -Name <name> -Time 05:00 [-LockAfterAutoLogon]
+```
+- 自動ログオンはユーザーにしてもらう: `netplwiz` で「ユーザーがこのコンピューターを使うには…」のチェックを外し、パスワードを入力(チェックが無いときは 設定 > アカウント > サインイン オプション の「Windows Hello サインインのみを許可する」をオフにする)。
+- スリープしないようにする(ユーザーの了承を得てから): `powercfg /change standby-timeout-ac 0`
+- `Start-ScheduledTask -TaskPath '\CICD\' -TaskName '<name> nightly'` で一度動かし、変更がなければ「変更がないので終わります」になることを確かめる。
+
+## 注意
+- steamcmd のログイン情報が切れると `nightly.ps1` は「ログインできませんでした」で止まる。`steam-login.ps1` でログインし直してもらう。
+- 同じ PC で複数プロジェクトを動かすときは、時刻をずらして `register-tasks.ps1` を `-Name` を変えて実行する。同時実行は `state\running.lock` で防いでいる(プロジェクト単位)。
+- パスワードを .bat や config.json に書かない。
