@@ -77,7 +77,8 @@ namespace UnityCICD.Editor
                 File.Delete(path);
             }
 
-            path = Path.GetFileNameWithoutExtension(path) + ".meta";
+            // .meta の名前は、拡張子を含むファイル名に ".meta" を付けたもの(同じフォルダにある)
+            path = path + ".meta";
             if (File.Exists(path))
             {
                 File.Delete(path);

@@ -32,8 +32,9 @@ namespace UnityCICD.Editor
 
         // ビルド中に Unity や URP が書き換える設定ファイル（ProjectSettings.asset、RenderPipelineAsset など）を
         // ビルド前の内容に戻すため、ビルド前のファイルの中身を保存しておく
-        // MEMO: ProjectSettings.asset は Editor に読み込み直させる方法が無いので、戻るのはディスク上の内容だけ。
-        //       Editor を開いたままビルドしたときは、次に設定が保存されたときにビルド中の書き換えがまた出ることがある
+        // MEMO: Assets の外のファイル(ProjectSettings.asset)は、書き戻したあと AssetDatabase.Refresh() で Editor に読み込み直させる。
+        //       ディスク上だけ戻して読み込み直させないと、次のビルドの途中の Refresh で読み込み直され、
+        //       ビルド用に変えた設定(シンボルなど)がディスクの内容に戻ってしまう
         class SettingsFileSnapshot
         {
             readonly Dictionary<string, byte[]> files = new Dictionary<string, byte[]>();
@@ -53,6 +54,8 @@ namespace UnityCICD.Editor
 
             public void Restore()
             {
+                bool restoredOutsideAssets = false;
+
                 foreach (var pair in files)
                 {
                     var path = pair.Key;
@@ -70,6 +73,10 @@ namespace UnityCICD.Editor
                         {
                             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
                         }
+                        else
+                        {
+                            restoredOutsideAssets = true;
+                        }
                     }
                     catch (System.Exception e)
                     {
@@ -77,6 +84,19 @@ namespace UnityCICD.Editor
                     }
                 }
                 files.Clear();
+
+                // Assets の外のファイル(ProjectSettings.asset)は ImportAsset で読み込み直せないので、Refresh で読み込み直させる
+                if (restoredOutsideAssets)
+                {
+                    try
+                    {
+                        AssetDatabase.Refresh();
+                    }
+                    catch (System.Exception e)
+                    {
+                        LogError("[Build] Failed to refresh after restore: " + e.Message);
+                    }
+                }
             }
 
             static IEnumerable<string> CollectTargetPaths()
@@ -227,6 +247,11 @@ namespace UnityCICD.Editor
         {
             var result = new CICDBuildResult();
             if (Initialized == false) return result;
+
+            // Editor の外で変わった設定ファイル(ProjectSettings.asset など)を、設定を変える前に読み込ませておく。
+            // 読み込んでいないままビルドを始めると、ビルドの途中の Refresh(Git.WriteBuildInfoText() など)で読み込み直され、
+            // PreBuilderProcess() で変えたシンボルなどがディスクの内容に戻ってしまう
+            AssetDatabase.Refresh();
 
             // ビルド中に書き換わる設定ファイルを、ビルド後に戻せるよう保存しておく
             settingsFileSnapshot.Take();

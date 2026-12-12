@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using System.IO;
 using System.Text;
@@ -56,17 +58,27 @@ namespace UnityCICD.Editor
             return sb.ToString();
         }
 
+        // WriteBuildInfoText() が作ったフォルダ(深い順)。DeleteBuildInfoText() で、空なら消す
+        static readonly List<string> createdDirectories = new List<string>();
+
         public static void WriteBuildInfoText()
         {
             var config = CICDConfig.Load();
+            var path = config.BuildSettings.AdditionalInfoSettings.BuildInfoTextPath;
+
+            // 無かったフォルダを覚えておく(元からあるフォルダは、あとで消さない)
+            // ここでは一覧を空にしない(DeleteBuildInfoText() の前にもう一度呼ばれても、最初に作ったフォルダを忘れないため)
+            for (var directory = Path.GetDirectoryName(path);
+                !string.IsNullOrEmpty(directory) && !Directory.Exists(directory);
+                directory = Path.GetDirectoryName(directory))
+            {
+                createdDirectories.Add(directory);
+            }
 
             // ディレクトリが存在しないとFile.WriteAllText()がエラーになる
-            BuildUtility.CreateDirectory(config.BuildSettings.AdditionalInfoSettings.BuildInfoTextPath);
+            BuildUtility.CreateDirectory(path);
 
-            File.WriteAllText(
-                config.BuildSettings.AdditionalInfoSettings.BuildInfoTextPath,
-                GetCommitInfo()
-            );
+            File.WriteAllText(path, GetCommitInfo());
             AssetDatabase.Refresh();
         }
 
@@ -74,7 +86,28 @@ namespace UnityCICD.Editor
         {
             var config = CICDConfig.Load();
             var path = config.BuildSettings.AdditionalInfoSettings.BuildInfoTextPath;
-            BuildUtility.DeleteFileAndMeta(path);
+
+            // ビルドの後処理から呼ばれるので、失敗しても例外は外に出さない(外に出すと、続きの設定ファイルの書き戻しが行われない)
+            try
+            {
+                BuildUtility.DeleteFileAndMeta(path);
+
+                // WriteBuildInfoText() が作ったフォルダは、空なら .meta と一緒に消す(空のフォルダをプロジェクトに残さない)
+                foreach (var directory in createdDirectories)
+                {
+                    if (!Directory.Exists(directory)) continue;
+                    if (Directory.EnumerateFileSystemEntries(directory).Any()) break;
+
+                    Directory.Delete(directory);
+                    BuildUtility.DeleteFile(directory + ".meta");
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Build] Failed to delete BuildInfoText: " + e.Message);
+            }
+            createdDirectories.Clear();
+
             AssetDatabase.Refresh();
         }
 
