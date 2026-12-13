@@ -6,6 +6,7 @@ Unity 用の CI/CD パッケージです。目的は、Unity プロジェクト�
 ## 構成
 * `Packages/com.akiyakun.unitycicd` : パッケージ本体
   * `Editor/` : ビルドメニュー、コマンドラインビルド、設定読み込みなど
+  * `Runtime/` : 実行中に使うもの(アセンブリ `UnityCICD.Runtime`)。今は、ビルド情報(`build_info.txt`)を読む `BuildInfo` だけ
   * `External~/tools` : ビルド・テスト用スクリプト。Editor 起動時に `CICDSetup` がプロジェクト直下の `tools/` にコピーします
     * プロジェクトの `tools/cicd/cicd_version` と `CICDConfig.CurrentVersion` が異なるとき(またはファイルが無いとき)に上書きコピーします
   * `External~/cicd_config.json` : プロジェクト直下に `cicd_config.json` が無いときだけコピーされる設定ファイルの雛形

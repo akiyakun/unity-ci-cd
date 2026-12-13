@@ -1,7 +1,9 @@
 {
     "name": "UnityCICD.Editor",
     "rootNamespace": "UnityCICD.Editor",
-    "references": [],
+    "references": [
+        "UnityCICD.Runtime"
+    ],
     "includePlatforms": [
         "Editor"
     ],

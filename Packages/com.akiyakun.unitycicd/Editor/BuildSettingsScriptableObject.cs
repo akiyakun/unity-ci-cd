@@ -21,6 +21,7 @@ namespace UnityCICD.Editor
             public bool EnableOutputBuildInfoText;
 
             // 出力するビルド情報テキストファイルのパス
+            // 実行中に読む BuildInfo(Runtime/BuildInfo.cs)は初期値の場所しか読まないので、変えると読めなくなる
             public string BuildInfoTextPath = "Assets/StreamingAssets/build_info.txt";
         }
 
