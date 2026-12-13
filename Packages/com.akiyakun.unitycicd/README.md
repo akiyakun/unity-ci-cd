@@ -53,13 +53,14 @@ var text = await UnityCICD.BuildInfo.LoadTextAsync(cancellationToken);
 ```
 * UnityWebRequest で読むので、Android(`jar:file://`)・WebGL(`http://`)の StreamingAssets も読めます。戻り値は Unity の `Awaitable<string>` です(UniTask などには依存しません)
 * ファイルが無いとき・読めないとき・キャンセルしたときは空文字を返します(例外もログも出しません)。Publish のビルドではファイルを書かないので、空文字になります
-* Editor でファイルが無いときは、今の Git の情報(`Git.GetCommitInfo()`)を返します(`Editor/BuildInfoEditorTextProvider.cs` が渡します)。日時は Play した時刻です。git のコマンドが使えない PC では空文字です(`Git.GetCommitInfo()` が `Debug.LogError` を出して Play が止まるのを防ぐため)
+* Editor でファイルが無いときは、今の Git の情報(`Git.GetCommitInfo()`)を返します(`Editor/BuildInfoEditorTextProvider.cs` が渡します)。日時は Play した時刻です。git を何度も起動しないよう、Play を始めるたびに 1 回だけ取ります
+* git のコマンドが使えない PC と、Git 管理外のプロジェクトでは空文字です(`git rev-parse --is-inside-work-tree` で確かめます。`Git.GetCommitInfo()` が `Debug.LogError` を出して Play が止まったり、中身の無い行を返したりするのを防ぐため)
 * 実行中(Play 中・ビルド)に使います。フレームを待ちながら読むので、Play していない Editor から呼ぶと、Editor が裏にあるときに終わらないことがあります
+* `LoadFileTextAsync()` に渡すパスは、絶対パスか URI(`jar:file://`、`http://`)にします。相対パスや空文字は空文字を返します
 * 読むのは初期値の場所だけです。BuildSettings の `BuildInfoTextPath` を変えると読めなくなります
-* 使うアセンブリの `references` に `UnityCICD.Runtime` を足します(`autoReferenced` は false)
+* 使うアセンブリの `references` に `UnityCICD.Runtime` を足します(`autoReferenced` は false)。UnityWebRequest を使うので、パッケージの依存に `com.unity.modules.unitywebrequest` を入れています
 * afl(0.4.0 以上)の `UIBuildInfoView`(画面の隅に出すプレハブ)とデバッグメニューは、これで読んで表示します(afl の `docs~/BuildInfo/_Index_BuildInfo.md`)
 
-# シンボル
 # シンボル
 __DEBUG__
 デバッグビルド(Debug)のときに定義される。

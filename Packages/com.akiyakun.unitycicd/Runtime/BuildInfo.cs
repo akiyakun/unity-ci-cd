@@ -34,7 +34,10 @@ namespace UnityCICD
         {
             if (cancellationToken.IsCancellationRequested) return "";
 
-            using var request = UnityWebRequest.Get(ToUri(path));
+            var uri = ToUri(path);
+            if (uri == null) return "";
+
+            using var request = UnityWebRequest.Get(uri);
             var operation = request.SendWebRequest();
             while (operation.isDone == false)
             {
@@ -48,10 +51,12 @@ namespace UnityCICD
         }
 
         // ファイルのパス(Windows・macOS・iOS など)を file:// の URI にする。すでに URI(jar:file://、http://)ならそのまま
-        static string ToUri(string path)
+        // 絶対パスでない(相対パス、空文字)ときは null
+        static string? ToUri(string path)
         {
             if (path.Contains("://")) return path;
-            return new System.Uri(path).AbsoluteUri;
+            if (System.Uri.TryCreate(path, System.UriKind.Absolute, out var uri) == false) return null;
+            return uri.AbsoluteUri;
         }
 
 #if UNITY_EDITOR

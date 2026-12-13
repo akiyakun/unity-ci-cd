@@ -4,5 +4,8 @@
   "displayName": "unity-ci-cd",
   "unity": "6000.0",
   "description": "unity-ci-cd",
-  "hideInEditor": false
+  "hideInEditor": false,
+  "dependencies": {
+    "com.unity.modules.unitywebrequest": "1.0.0"
+  }
 }
