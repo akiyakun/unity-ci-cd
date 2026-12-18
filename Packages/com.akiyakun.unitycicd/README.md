@@ -16,6 +16,9 @@ Player設定でシンボル`__USE_UNICICD_BUILDMENU__`を追加します。
 2. `tools/`フォルダはUnity Editor起動時に自動で上書きコピーされます(`tools/cicd/cicd_version`がパッケージのバージョンと異なる場合)。プロジェクト側で変更したファイルは上書きされるので注意してください。
 3. `cicd_config.json`の`runners > unity_path`を現在使っているUnityのパスに合わせます。
 
+## 1.2.5
+* `tools/unity_yaml_diff` : 作業ツリーを読むとき(一覧で作業ツリーと比べるとき、git・Fork の差分の作業ツリーの側)は、表に無い guid があれば、まだ git add していない .meta からも探すようにした(新しいスクリプトや、Unity の中で移動しただけのアセットの名前が出る)。探すのは見つからないときに 1 回だけで、コミットを読むときは探さない
+
 ## 1.2.4
 * `tools/unity_yaml_diff` を追加した。Unity のシーン・プレハブ(.unity / .prefab)の git の差分を、階層パス・コンポーネント・値の変化の一覧にして出す Python のツール(標準ライブラリだけ、Python 3.9 以上)。git・Fork の差分の表示に使う `--textconv` もある。使い方は `tools/unity_yaml_diff/README.md`
 

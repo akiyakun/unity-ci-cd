@@ -347,9 +347,9 @@ def join_where(base: str, rel: str, typ: str) -> str:
 
 
 class Context:
-    def __init__(self, git: Git, revs: list):
+    def __init__(self, git: Git, revs: list, untracked: bool = False):
         self.git = git
-        self.guids = GuidMap(git, revs)
+        self.guids = GuidMap(git, revs, untracked)
         self._cache: dict[tuple, Index | None] = {}
 
     def load(self, rev, path: str, depth: int = 0) -> Index | None:

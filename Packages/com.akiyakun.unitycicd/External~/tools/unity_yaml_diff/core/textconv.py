@@ -134,6 +134,13 @@ def _natural(s: str) -> str:
     return DIGITS_RE.sub(_pad, s)
 
 
+def _inside(path: str, folder: str) -> bool:
+    try:
+        return os.path.commonpath([os.path.normcase(path), os.path.normcase(os.path.abspath(folder))]) == os.path.normcase(os.path.abspath(folder))
+    except ValueError:  # ドライブが違う
+        return False
+
+
 def textconv(path: str) -> int:
     with open(path, "rb") as f:
         raw = f.read()
@@ -143,7 +150,10 @@ def textconv(path: str) -> int:
     except SystemExit:  # git の外でも、名前を引けないだけで動かす
         root = os.getcwd()
     set_root(root)
-    ctx = Context(Git(root), [None])
+    # git は、作業ツリーの版はそのファイル、コミットの版は一時フォルダのファイルを渡す。
+    # 作業ツリーのファイルのときだけ、未追跡の .meta も見る（コミットを開くときに git を余分に呼ばない）
+    in_tree = _inside(os.path.abspath(path), root) and not _inside(os.path.abspath(path), os.path.join(root, ".git"))
+    ctx = Context(Git(root), [None], untracked=in_tree)
     # Fork・git は版ごとに名前の違う一時ファイルを渡すので、ファイル名は名前に使わない
     idx = Index(ctx, None, "(このファイル)", text)
     if not idx.docs:  # Unity の YAML でなければ、元のバイトのまま出す

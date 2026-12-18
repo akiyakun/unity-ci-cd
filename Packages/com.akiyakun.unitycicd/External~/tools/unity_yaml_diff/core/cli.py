@@ -97,7 +97,7 @@ def _list(ns, a: str | None, b: str | None, paths: list[str]) -> int:
     git = Git(root)
     old_rev = a or "HEAD"
     new_rev = b if b else (":" if ns.cached else None)
-    ctx = Context(git, [new_rev, old_rev])
+    ctx = Context(git, [new_rev, old_rev], untracked=new_rev is None)  # 作業ツリーと比べるときだけ、未追跡の .meta も見る
 
     results: list[FileResult] = []
     renames: list[tuple[str, str]] = []

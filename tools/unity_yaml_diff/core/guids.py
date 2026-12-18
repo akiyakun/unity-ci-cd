@@ -16,15 +16,19 @@ PKG_CACHE = "unity_yaml_diff_packages.json"
 GREP_CONFIG = ("-c", "core.quotePath=false", "-c", "grep.lineNumber=false", "-c", "grep.column=false",
                "-c", "grep.patternType=basic", "-c", "grep.fullName=false", "-c", "grep.fallbackToNoIndex=false")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
+BUILTIN_GUID_PREFIX = "0000000000000000"  # Unity に入っているもの（.meta が無い）
 
 
 class GuidMap:
     """.meta の guid → アセットのパス。比べる 2 つの版の .meta を git grep で引く（新しい版を優先）。
     見つからなければ Library/PackageCache（git 管理外のパッケージ）も見る。"""
 
-    def __init__(self, git: Git, revs: list):
+    def __init__(self, git: Git, revs: list, untracked: bool = False):
+        """untracked: 作業ツリーを読むときに、見つからない guid を、まだ git add していない .meta からも探す。"""
         self.git = git
         self.revs = revs
+        self._untracked_ok = untracked and None in revs
+        self._untracked: dict[str, tuple] | None = None
         self._maps: list[dict[str, tuple]] | None = None
         self._pkg: dict[str, tuple] | None = None
         self._names: dict[tuple, dict[int, str]] = {}
@@ -148,7 +152,29 @@ class GuidMap:
         for m in self._maps:
             if guid in m:
                 return m[guid]
-        return self._pkg_map().get(guid)
+        r = self._pkg_map().get(guid)
+        if r is None and self._untracked_ok and not guid.startswith(BUILTIN_GUID_PREFIX):
+            r = self._untracked_map().get(guid)
+        return r
+
+    def _untracked_map(self) -> dict[str, tuple]:
+        """まだ git add していない .meta（新しいスクリプト、Unity の中で移動しただけのアセットなど）。
+        見つからない guid があったときに 1 回だけ探す（いつも探すと git を 1 回多く呼ぶため）。キャッシュには残さない。"""
+        if self._untracked is None:
+            self._untracked = {}
+            code, out = self.git.run_code("ls-files", "-o", "--exclude-standard", "-z", "--", "*.meta")
+            for meta in out.decode("utf-8", "replace").split("\0") if code == 0 else []:
+                if not meta.endswith(".meta"):
+                    continue
+                try:
+                    with open(os.path.join(self.git.root, meta), "rb") as f:
+                        head = f.read(400).decode("utf-8", "replace")
+                except OSError:
+                    continue
+                mm = re.search(r"^guid: ([0-9a-f]{32})", head, re.M)
+                if mm:
+                    self._untracked.setdefault(mm.group(1), (meta[: -len(".meta")], None))
+        return self._untracked
 
     def path(self, guid: str, prefer=False) -> str | None:
         r = self.lookup(guid, prefer)
