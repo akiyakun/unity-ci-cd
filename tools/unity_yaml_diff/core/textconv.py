@@ -135,8 +135,11 @@ def _natural(s: str) -> str:
 
 
 def _inside(path: str, folder: str) -> bool:
+    """path が folder の中にあるか（大文字・小文字と区切りの違いは無視）。"""
+    p = os.path.normcase(os.path.abspath(path))
+    d = os.path.normcase(os.path.abspath(folder))
     try:
-        return os.path.commonpath([os.path.normcase(path), os.path.normcase(os.path.abspath(folder))]) == os.path.normcase(os.path.abspath(folder))
+        return os.path.commonpath([p, d]) == d
     except ValueError:  # ドライブが違う
         return False
 
@@ -150,10 +153,10 @@ def textconv(path: str) -> int:
     except SystemExit:  # git の外でも、名前を引けないだけで動かす
         root = os.getcwd()
     set_root(root)
-    # git は、作業ツリーの版はそのファイル、コミットの版は一時フォルダのファイルを渡す。
-    # 作業ツリーのファイルのときだけ、未追跡の .meta も見る（コミットを開くときに git を余分に呼ばない）
-    in_tree = _inside(os.path.abspath(path), root) and not _inside(os.path.abspath(path), os.path.join(root, ".git"))
-    ctx = Context(Git(root), [None], untracked=in_tree)
+    # git は、作業ツリーの版は作業ツリーのファイルを、コミットの版はふつう一時フォルダのファイルを渡す。
+    # 作業ツリーのファイルを渡されたときだけ、まだ git add していない .meta も見る（コミットを開くときに git を余分に呼ばない）。
+    # ただし、ステージや HEAD と中身が同じファイルは、コミットの版でも作業ツリーのファイルが渡されることがある（そのときも見る）
+    ctx = Context(Git(root), [None], untracked=_inside(path, root))
     # Fork・git は版ごとに名前の違う一時ファイルを渡すので、ファイル名は名前に使わない
     idx = Index(ctx, None, "(このファイル)", text)
     if not idx.docs:  # Unity の YAML でなければ、元のバイトのまま出す

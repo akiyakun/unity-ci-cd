@@ -17,6 +17,7 @@ GREP_CONFIG = ("-c", "core.quotePath=false", "-c", "grep.lineNumber=false", "-c"
                "-c", "grep.patternType=basic", "-c", "grep.fullName=false", "-c", "grep.fallbackToNoIndex=false")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 BUILTIN_GUID_PREFIX = "0000000000000000"  # Unity に入っているもの（.meta が無い）
+META_GUID_RE = re.compile(r"^guid: ([0-9a-f]{32})", re.M)
 
 
 class GuidMap:
@@ -29,6 +30,7 @@ class GuidMap:
         self.revs = revs
         self._untracked_ok = untracked and None in revs
         self._untracked: dict[str, tuple] | None = None
+        self._wt_found: dict[str, tuple | None] = {}
         self._maps: list[dict[str, tuple]] | None = None
         self._pkg: dict[str, tuple] | None = None
         self._names: dict[tuple, dict[int, str]] = {}
@@ -130,31 +132,42 @@ class GuidMap:
                     if not fn.endswith(".meta"):
                         continue
                     full = os.path.join(d, fn)
-                    try:
-                        with open(full, "rb") as f:
-                            head = f.read(200).decode("utf-8", "replace")
-                    except OSError:
-                        continue
-                    mm = re.search(r"^guid: ([0-9a-f]{32})", head, re.M)
-                    if mm:
+                    guid = meta_guid(full)
+                    if guid:
                         rel = os.path.relpath(full, self.git.root).replace(os.sep, "/")
-                        m.setdefault(mm.group(1), (rel[: -len(".meta")], None))
+                        m.setdefault(guid, (rel[: -len(".meta")], None))
         return m
 
     def lookup(self, guid: str, prefer=False) -> tuple | None:
         """(パス, 見つかった版)。prefer に版を渡すと、その版の .meta を先に見る（無ければ新しい版から）。"""
         if self._maps is None:
             self._maps = [self._grep_cached(r) for r in self.revs]
-        if prefer is not False and prefer in self.revs:
+        if prefer is not False and prefer is not None and prefer in self.revs:
             r = self._maps[self.revs.index(prefer)].get(guid)
+            if r is not None:
+                return r
+        if self._untracked_ok:
+            r = self._lookup_worktree(guid)
             if r is not None:
                 return r
         for m in self._maps:
             if guid in m:
                 return m[guid]
-        r = self._pkg_map().get(guid)
-        if r is None and self._untracked_ok and not guid.startswith(BUILTIN_GUID_PREFIX):
+        return self._pkg_map().get(guid)
+
+    def _lookup_worktree(self, guid: str) -> tuple | None:
+        """作業ツリーを読むとき。作業ツリーの表（その .meta が今もあるものだけ）→ パッケージ → まだ git add していない .meta の順。
+        Unity の中で移動しただけ（git add 前）のアセットは、作業ツリーの表や古い版の表に元の場所が残っているので、今ある場所を先に探す。"""
+        if guid in self._wt_found:
+            return self._wt_found[guid]
+        r = self._maps[self.revs.index(None)].get(guid)  # type: ignore[index]
+        if r is not None and not os.path.isfile(os.path.join(self.git.root, r[0] + ".meta")):
+            r = None
+        if r is None:
+            r = self._pkg_map().get(guid)
+        if r is None and not guid.startswith(BUILTIN_GUID_PREFIX):
             r = self._untracked_map().get(guid)
+        self._wt_found[guid] = r
         return r
 
     def _untracked_map(self) -> dict[str, tuple]:
@@ -164,16 +177,10 @@ class GuidMap:
             self._untracked = {}
             code, out = self.git.run_code("ls-files", "-o", "--exclude-standard", "-z", "--", "*.meta")
             for meta in out.decode("utf-8", "replace").split("\0") if code == 0 else []:
-                if not meta.endswith(".meta"):
-                    continue
-                try:
-                    with open(os.path.join(self.git.root, meta), "rb") as f:
-                        head = f.read(400).decode("utf-8", "replace")
-                except OSError:
-                    continue
-                mm = re.search(r"^guid: ([0-9a-f]{32})", head, re.M)
-                if mm:
-                    self._untracked.setdefault(mm.group(1), (meta[: -len(".meta")], None))
+                if meta.endswith(".meta"):
+                    guid = meta_guid(os.path.join(self.git.root, meta))
+                    if guid:
+                        self._untracked.setdefault(guid, (meta[: -len(".meta")], None))
         return self._untracked
 
     def path(self, guid: str, prefer=False) -> str | None:
@@ -189,6 +196,17 @@ class GuidMap:
             text = self.git.read(r[1], r[0] + ".meta") or ""
             self._names[r] = parse_meta_names(text)
         return self._names[r].get(fid)
+
+
+def meta_guid(full_path: str) -> str | None:
+    """.meta の先頭から guid を読む（guid は 2 行目にあるので、先頭だけ読めば足りる）。"""
+    try:
+        with open(full_path, "rb") as f:
+            head = f.read(256).decode("utf-8", "replace")
+    except OSError:
+        return None
+    mm = META_GUID_RE.search(head)
+    return mm.group(1) if mm else None
 
 
 def parse_meta_names(text: str) -> dict[int, str]:
