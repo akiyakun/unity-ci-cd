@@ -17,7 +17,8 @@ Player設定でシンボル`__USE_UNICICD_BUILDMENU__`を追加します。
 3. `cicd_config.json`の`runners > unity_path`を現在使っているUnityのパスに合わせます。
 
 ## 1.2.8
-* Unity を開いたとき・パッケージが変わったときに、`Library/PackageCache` のアセットの guid とパスの表を `.git` の中(`unity_yaml_diff_packages_unity.json`)に書き出すようにした(`Editor/UnityYamlDiffPackageTable.cs`)。guid は AssetDatabase から聞き、`Samples~` など Unity が読まないフォルダの中だけ `.meta` を読む。重いところは別のスレッドで動かし、AssetDatabase に聞くのは 1 フレームに少しずつにして、Unity の起動を止めない。表の鍵(PackageCache の中の名前)が前に書いたものと同じなら書かない。batchmode では何もしない
+* Unity を開いたとき・パッケージが変わったときに、`Library/PackageCache` のアセットの guid とパスの表を `.git` の中(`unity_yaml_diff_packages_unity.json`)に書き出すようにした(`Editor/UnityYamlDiffPackageTable.cs`)。guid は AssetDatabase から聞き、`Samples~` など Unity が読まないフォルダの中だけ `.meta` を読む。重いところは別のスレッドで動かし、AssetDatabase に聞くのは 1 フレームに少しずつにして、Unity の起動を止めない。今ある表の鍵(PackageCache の中の名前)が同じなら、フォルダを辿らずに終わる。読めないフォルダ・`.meta` があったときは書かない。batchmode では何もしない
+* 表の書き出しと textconv の登録(`UnityYamlDiffGitSetup`)を、`delayCall` を待たずに、`CICDSetup` が `tools/` をコピーした直後から別のスレッドで始めるようにした(1.2.7 では、Unity のウィンドウが裏にある間は `delayCall` が呼ばれず、前に出すまで登録されなかった)。表のうち AssetDatabase に聞くところだけは、Unity が裏にある間は進まない(前に出せば続きが動く)
 * `tools/unity_yaml_diff` : Unity が書いた表が今の `Library/PackageCache` のものなら、それを使うようにした(`.meta` を読まないので、Fork などで最初に差分を出すときが速くなる)。表が無い・合わない・壊れているときは今までどおり `.meta` を読む。出力は前と同じ
 
 ## 1.2.7

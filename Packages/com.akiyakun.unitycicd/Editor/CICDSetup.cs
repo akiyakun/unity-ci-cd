@@ -28,7 +28,16 @@ namespace UnityCICD.Editor
         [InitializeOnLoadMethod]
         static void Setup()
         {
-            CheckExternalFile();
+            try
+            {
+                CheckExternalFile();
+            }
+            finally
+            {
+                // tools/ をコピーした後に始める。どちらも重いところは別のスレッドで動かし、Unity の起動を待たせない
+                UnityYamlDiffGitSetup.Begin();
+                UnityYamlDiffPackageTable.Begin();
+            }
         }
 
         static void CheckExternalFile()

@@ -16,7 +16,6 @@ namespace UnityCICD.Editor
         Unity を開いたときに、tools/unity_yaml_diff を git の textconv(diff.unityyaml)に登録する。
         使い方と設定の中身は External~/tools/unity_yaml_diff/README.md の「設定」。
     */
-    [InitializeOnLoad]
     static class UnityYamlDiffGitSetup
     {
         const string DoneKey = "UnityCICD.UnityYamlDiffGitSetup.Done";
@@ -24,29 +23,25 @@ namespace UnityCICD.Editor
         const string LogPrefix = "[unity-ci-cd] unity_yaml_diff の git の設定: ";
         const int TimeoutMs = 10000;
         static readonly string[] ProjectTables = { "unity_yaml_diff_rules.json", "unity_yaml_diff_names.json" };
-        // 別のスレッドから Application を読まないよう、先に読んでおく
-        static readonly RuntimePlatform Platform = Application.platform;
+        // 別のスレッドから Application を読まないよう、Begin(メインのスレッド)で先に読んでおく
+        static RuntimePlatform Platform;
 
-        static string startProjectRoot;
         static volatile bool finished;
 
-        static UnityYamlDiffGitSetup()
+        // CICDSetup が tools/ をコピーした後に、ドメインのロードごとに呼ぶ(メインのスレッド)
+        internal static void Begin()
         {
             if (Application.isBatchMode || SessionState.GetBool(DoneKey, false)) return;
 
-            // CICDSetup が tools/ をコピーした後に動かす
-            startProjectRoot = BuildUtility.GetRootPath();
-            EditorApplication.delayCall += Start;
-        }
-
-        static void Start()
-        {
-            // Unity の起動を止めないよう、別のスレッドで動かす
+            // Unity の起動を止めないよう、別のスレッドで動かす。
+            // delayCall を待たないのは、Unity が裏にあると呼ばれず、前に出すまで登録されないため
+            string projectRoot = BuildUtility.GetRootPath();
+            Platform = Application.platform;
             Task.Run(() =>
             {
                 try
                 {
-                    Setup(startProjectRoot);
+                    Setup(projectRoot);
                 }
                 catch (ThreadAbortException)
                 {
@@ -62,7 +57,7 @@ namespace UnityCICD.Editor
             EditorApplication.update += WaitFinished;
         }
 
-        // SessionState はメインのスレッドで書く
+        // SessionState はメインのスレッドで書く(Unity が裏にあって書けないうちにリロードされたら、もう一度動くだけ)
         static void WaitFinished()
         {
             if (!finished) return;
