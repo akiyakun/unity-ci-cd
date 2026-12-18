@@ -41,7 +41,8 @@ def _scalar(v) -> str:
     return s if s != "" else "（なし）"
 
 
-def _flatten(idx: Index, v, prop: str, out: list[tuple[str, str]]):
+def _flatten(idx: Index, v, prop: str, out: list[tuple[str, str]], keys=None):
+    """keys: その型の配列に名前を付ける決まり（noise_rules.ListKeys。無ければ None）。"""
     if isinstance(v, str):  # ほとんどの値は文字列なので先に見る
         out.append((prop, _scalar(v)))
         return
@@ -56,11 +57,13 @@ def _flatten(idx: Index, v, prop: str, out: list[tuple[str, str]]):
         for k, x in v.items():
             if k in SKIP_KEYS:
                 continue
-            _flatten(idx, x, f"{prop}.{k}" if prop else str(k), out)
+            _flatten(idx, x, f"{prop}.{k}" if prop else str(k), out, keys)
     elif isinstance(v, list):
         out.append((f"{prop} の要素数", str(len(v))))
+        key = keys(prop) if keys is not None else None
+        names = noise_rules.element_names(v, key) if key else None
         for i, x in enumerate(v):
-            _flatten(idx, x, f"{prop}[{i}]", out)
+            _flatten(idx, x, f"{prop}[{names[i] if names else i}]", out, keys)
     else:
         out.append((prop, _scalar(v)))
 
@@ -104,12 +107,13 @@ def entries_of(idx: Index) -> list[tuple[str, str]]:
         props: list[tuple[str, str]] = []
         src = d.props if anim is None else anim.view(d)  # Animator Controller は名前で合わせた形（core/animator.py）
         tr = rules.for_type(typ)
+        keys = rules.list_keys(typ)
         if tr is None:
-            _flatten(idx, src, "", props)
+            _flatten(idx, src, "", props, keys)
         else:
             # 条件の無いルールは先頭の階層のキーを飛ばすだけ。条件のあるルールは、当たる型の物だけ 1 行ずつ調べる
             skip = tr.top_skip
-            _flatten(idx, {k: v for k, v in src.items() if k not in skip} if skip else src, "", props)
+            _flatten(idx, {k: v for k, v in src.items() if k not in skip} if skip else src, "", props, keys)
             if tr.rest:
                 probe = noise_rules.Probe(idx, None, path or "?", fid=d.file_id)
                 kept = []

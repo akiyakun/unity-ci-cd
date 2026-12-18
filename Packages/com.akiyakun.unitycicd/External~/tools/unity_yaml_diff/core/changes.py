@@ -8,7 +8,7 @@ from .settings import COLLAPSE, IGNORE_KEYS, NO_ITEM, SAME_SHOWN
 from .yaml_reader import ref_of
 from .index import Index
 from .inspector_names import label_detail
-from .noise_rules import MISSING
+from .noise_rules import MISSING, element_names
 from .values import deep_eq, fmt_value, is_vec
 
 
@@ -57,9 +57,10 @@ def canon(v) -> str:
     return json.dumps(v, sort_keys=True, ensure_ascii=False)
 
 
-def diff_value(old: Index, new: Index, a, b, path: str, rows: list, rules=None):
+def diff_value(old: Index, new: Index, a, b, path: str, rows: list, rules=None, keys=None):
     """rows に (種類, 項目, 古い表示, 新しい表示) を足す。種類は chg / ins / del / sum / auto。
-    rules（noise_rules.DocRules）があれば、ルールに当たった項目は、件数だけの行（auto）にするか、出さない。"""
+    rules（noise_rules.DocRules）があれば、ルールに当たった項目は、件数だけの行（auto）にするか、出さない。
+    keys（noise_rules.ListKeys）があれば、当たる配列は要素の中の項目の値（名前）で合わせる。"""
     if isinstance(a, dict) and isinstance(b, dict) and ref_of(a) is None and ref_of(b) is None and not (is_vec(a) and is_vec(b)):
         for k in list(a.keys()) + [k for k in b.keys() if k not in a]:
             if k in IGNORE_KEYS:
@@ -76,10 +77,10 @@ def diff_value(old: Index, new: Index, a, b, path: str, rows: list, rules=None):
             elif k not in a:
                 rows.append(("chg", p, NO_ITEM, fmt_value(new, b[k])))
             else:
-                diff_value(old, new, a[k], b[k], p, rows, rules)
+                diff_value(old, new, a[k], b[k], p, rows, rules, keys)
         return
     if isinstance(a, list) and isinstance(b, list):
-        diff_list(old, new, a, b, path, rows, rules)
+        diff_list(old, new, a, b, path, rows, rules, keys)
         return
     if deep_eq(a, b):
         return
@@ -99,8 +100,27 @@ def diff_value(old: Index, new: Index, a, b, path: str, rows: list, rules=None):
     rows.append(("chg", path, sa, sb))
 
 
-def diff_list(old: Index, new: Index, a: list, b: list, path: str, rows: list, rules=None):
+def diff_list(old: Index, new: Index, a: list, b: list, path: str, rows: list, rules=None, keys=None):
     if len(a) == len(b) and all(deep_eq(x, y) for x, y in zip(a, b)):
+        return
+    # 名前を付ける配列（list_names）は名前で合わせる。どちらかの版で名前を付けられなければ、今までどおり並びで合わせる
+    key = keys(path) if keys is not None else None
+    na = element_names(a, key) if key else None
+    nb = element_names(b, key) if key and na is not None else None
+    if na is not None and nb is not None:
+        ma, mb = dict(zip(na, a)), dict(zip(nb, b))
+        local: list = []
+        for name in na + [n for n in nb if n not in ma]:
+            p = f"{path}[{name}]"
+            if name not in mb:
+                if not _by_rule(old, new, p, ma[name], MISSING, local, rules):
+                    local.append(("del", p, fmt_value(old, ma[name]), ""))
+            elif name not in ma:
+                if not _by_rule(old, new, p, MISSING, mb[name], local, rules):
+                    local.append(("ins", p, "", fmt_value(new, mb[name])))
+            else:
+                diff_value(old, new, ma[name], mb[name], p, local, rules, keys)
+        _finish_list(a, b, path, rows, local)
         return
     # [SerializeReference] の RefIds は rid で合わせる
     if all(isinstance(x, dict) and "rid" in x for x in a + b) and (a or b):
@@ -113,7 +133,7 @@ def diff_list(old: Index, new: Index, a: list, b: list, path: str, rows: list, r
             elif rid not in ma:
                 rows.append(("ins", p, "", fmt_value(new, mb[rid].get("type"))))
             else:
-                diff_value(old, new, ma[rid], mb[rid], p, rows, rules)
+                diff_value(old, new, ma[rid], mb[rid], p, rows, rules, keys)
         return
     import difflib  # 配列が変わったときだけ使う（読み込みに時間がかかるので、ここで読む）
 
@@ -125,13 +145,17 @@ def diff_list(old: Index, new: Index, a: list, b: list, path: str, rows: list, r
             continue
         n = min(i2 - i1, j2 - j1) if op == "replace" else 0
         for k in range(n):
-            diff_value(old, new, a[i1 + k], b[j1 + k], f"{path}[{j1 + k}]", local, rules)
+            diff_value(old, new, a[i1 + k], b[j1 + k], f"{path}[{j1 + k}]", local, rules, keys)
         for k in range(i1 + n, i2):
             if not _by_rule(old, new, f"{path}[{k}]", a[k], MISSING, local, rules):
                 local.append(("del", f"{path}[{k}]", fmt_value(old, a[k]), ""))
         for k in range(j1 + n, j2):
             if not _by_rule(old, new, f"{path}[{k}]", MISSING, b[k], local, rules):
                 local.append(("ins", f"{path}[{k}]", "", fmt_value(new, b[k])))
+    _finish_list(a, b, path, rows, local)
+
+
+def _finish_list(a: list, b: list, path: str, rows: list, local: list):
     # ルールで件数だけにした行は、「まとめて変わった」の数に入れず、そのまま件数に回す
     autos = [r for r in local if r[0] == "auto"]
     local = [r for r in local if r[0] != "auto"]

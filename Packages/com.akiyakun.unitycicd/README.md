@@ -18,6 +18,7 @@ Player設定でシンボル`__USE_UNICICD_BUILDMENU__`を追加します。
 
 ## 1.2.9
 * `tools/unity_yaml_diff` : Animator Controller(`.controller`)の差分を読めるようにした(一覧と textconv)。ステートは `Base Layer/idle`、遷移は `Base Layer/idle → walk` のように Animator ウィンドウでの呼び方で出し、遷移の順番と条件(`条件[0] = alert If`)、パラメーター(`パラメーター[alert] = Trigger`)を読める形にする。Animator ウィンドウでの位置は、標準のルール `animator-layout` で件数だけにする。`.unity`・`.prefab` の出力は前と同じ。プロジェクトの `.gitattributes` に `*.controller diff=unityyaml` を足すと、git diff・Fork でも読める形で出る(詳しくは `tools/unity_yaml_diff/README.md` の「Animator Controller」)
+* `tools/unity_yaml_diff` : プロジェクトのルール(`unity_yaml_diff_rules.json`)に `list_names` を書くと、配列の要素を、要素の中の項目の値で名前を付けて出せるようにした(`items[3].count` → `items[sword].count`。入れ子の配列も)。要素は名前で合わせるので、並べ替えただけなら差分は出ない。一覧と textconv。書かなければ出力は前と同じ(詳しくは `tools/unity_yaml_diff/README.md` の「配列の要素に名前を付ける」)
 * `UnityYamlDiffPackageTable` のコメントと 1.2.8 の説明を直した(Unity が裏にあっても `EditorApplication.update` は 1 秒に 10 回ほど呼ばれるので、表の書き出しは裏のままでも進む。前に出すまで呼ばれないのは `delayCall` だけ)
 
 ## 1.2.8

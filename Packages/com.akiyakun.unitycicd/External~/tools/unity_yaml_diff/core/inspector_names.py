@@ -23,8 +23,8 @@ PROJECT_TABLE = "unity_yaml_diff_names.json"
 VEC_ONE = set("xyzwrgba")
 VEC_MULTI = {"xy", "xyz", "xyzw", "rgb", "rgba"}  # まとめて出した x・y… の組
 SKIP_SEGS = {"scalar"}  # ParticleSystem の MinMaxCurve の値など、インスペクターでは名前の出ない段
-INDEX_RE = re.compile(r"\[(\d+)\]")
-PROP_RE = re.compile(r"^\.([A-Za-z_][\w\[\]\.]*)")
+INDEX_RE = re.compile(r"\[([^\]=]*)\]")  # [3] と、list_names で名前を付けた要素の [sword]（[rid=12] は入れない）
+PROP_RE = re.compile(r"^\.([A-Za-z_](?:\[[^\]=]*\]|[\w\[\]\.])*)")  # [ ] の中は、list_names の名前（空白・# を含む）も 1 つの項目にする
 TYPE_RE = re.compile(r"\(([^()]+)\)\s*$")
 ATTR_RE = re.compile(r'\b(?:DisplayName|LabelText|InspectorName)\s*\(\s*"((?:[^"\\]|\\.)*)"')
 ATTR_BLOCK_RE = re.compile(r"\[[^\[\]]*(?:\([^()]*\))?[^\[\]]*\]")

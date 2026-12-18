@@ -9,6 +9,9 @@ Unity やパッケージが勝手に書き直す項目を、データ（JSON）�
   id・action（collapse＝件数だけ / ignore＝出さない）・label・component・property・values・
   same_object_has・object・prefab・file・note
 書き方を間違えたルール（知らないキーも）は、広く効かせずに、そのルールごと使わない。
+
+同じファイルの "list_names" には、配列の要素に、要素の中の項目の値で名前を付ける決まりを書く
+（id・component・property・key・note。stateInfoList[3] → stateInfoList[idle]。使うのは textconv と changes の diff_list）。
 読めないファイルがあっても例外は出さず、warnings に理由を入れる（textconv を止めないため）。
 """
 from __future__ import annotations
@@ -26,6 +29,7 @@ STD_RULES = os.path.join(TOOL_DIR, "noise_rules.json")
 PROJECT_RULES = "unity_yaml_diff_rules.json"
 
 RULE_KEYS = {"id", "action", "label", "component", "property", "values", "same_object_has", "object", "prefab", "file", "note"}
+LIST_NAME_KEYS = {"id", "component", "property", "key", "note"}  # list_names（配列の要素に名前を付ける）の 1 つ
 LIST_KEYS = ("component", "property", "values", "same_object_has", "object", "prefab", "file")
 ID_RE = re.compile(r"^[A-Za-z0-9_.\-]+$")
 INDEX_RE = re.compile(r"\[[^\]]*\]")  # [3]・[rid=12]
@@ -184,6 +188,65 @@ class Probe:
         return own + (loc[2] if loc else [])
 
 
+class ListName:
+    """配列の要素に、要素の中の項目（key）の値で名前を付ける（stateInfoList[3] → stateInfoList[idle]）。"""
+
+    def __init__(self, raw: dict, source: str):
+        self.id: str = raw["id"]
+        self.source = source
+        self.key: str = raw["key"]
+        self.component_text = [raw["component"]] if isinstance(raw["component"], str) else list(raw["component"])
+        self.props_text = [raw["property"]] if isinstance(raw["property"], str) else list(raw["property"])
+        self._components = [_glob(x) for x in self.component_text]
+        self._props = [_glob(x) for x in self.props_text]
+
+    def component_ok(self, type_name: str) -> bool:
+        return any(r.fullmatch(type_name) for r in self._components)
+
+    def prop_ok(self, prop: str) -> bool:
+        return any(r.fullmatch(prop) for r in self._props)
+
+
+class ListKeys:
+    """1 つの型の list_names。配列の項目（番号を取った形）→ 名前に使う要素の中の項目。"""
+
+    def __init__(self, items: list[ListName]):
+        self.items = items
+        self._by_prop: dict[str, str | None] = {}
+
+    def __call__(self, path: str) -> str | None:
+        prop = clean_prop(path)
+        if prop not in self._by_prop:
+            self._by_prop[prop] = next((x.key for x in self.items if x.prop_ok(prop)), None)
+        return self._by_prop[prop]
+
+
+def element_names(items: list, key: str) -> list[str] | None:
+    """配列の要素の名前（要素の中の項目 key の値。同じ名前が 2 つ以上なら #1 #2）。
+    名前を付けられない要素（{…} でない・key が無い・値が空や {…}・項目のパスに使う [ ] . = を含む）が 1 つでもあるか、
+    番号を付けても名前が重なる（a・a・a#1）ときは None（今までどおり番号で出す）。"""
+    names = []
+    for x in items:
+        v = x.get(key) if isinstance(x, dict) else None
+        if v is None or isinstance(v, (dict, list)):
+            return None
+        n = str(v)
+        if n == "" or any(c in n for c in "[].="):
+            return None
+        names.append(n)
+    count: dict[str, int] = {}
+    for n in names:
+        count[n] = count.get(n, 0) + 1
+    seen: dict[str, int] = {}
+    res = []
+    for n in names:
+        if count[n] > 1:
+            seen[n] = seen.get(n, 0) + 1
+            n = f"{n}#{seen[n]}"
+        res.append(n)
+    return res if len(set(res)) == len(res) else None
+
+
 class TypeRules:
     """1 つの型（コンポーネント）に当たるルール。項目 → 当たるルール を覚えておく。"""
 
@@ -232,8 +295,11 @@ def _shown(idx, v) -> str:
 
 
 class RuleSet:
-    def __init__(self, rules: list[Rule], warnings: list[str], disabled: list[str], files: list[str], textconv: bool):
+    def __init__(self, rules: list[Rule], warnings: list[str], disabled: list[str], files: list[str], textconv: bool,
+                 list_names: list[ListName] | None = None):
         self.all = rules  # --check-rules 用（textconv で効かないものも入っている）
+        self.list_names = list_names or []
+        self._keys: dict[str, ListKeys | None] = {}
         self.textconv = textconv
         # file の条件は、textconv では元のパスが分からないので効かせない（行は見える）
         self.rules = [r for r in rules if not (textconv and r.uses_file)]
@@ -248,6 +314,13 @@ class RuleSet:
             rules = [r for r in self.rules if r.component_ok(type_name)]
             self._types[type_name] = TypeRules(rules) if rules else None
         return self._types[type_name]
+
+    def list_keys(self, type_name: str) -> ListKeys | None:
+        """その型の配列に名前を付ける決まり（list_names）。1 つも無ければ None（今までどおり番号）。"""
+        if type_name not in self._keys:
+            items = [x for x in self.list_names if x.component_ok(type_name)]
+            self._keys[type_name] = ListKeys(items) if items else None
+        return self._keys[type_name]
 
     def for_doc(self, old, new, fid: int, type_name: str, path: str) -> DocRules | None:
         tr = self.for_type(type_name)
@@ -305,8 +378,28 @@ def _check_rule(raw) -> str:
     return ""
 
 
-def _read(path: str, source: str, warnings: list[str], must: bool) -> tuple[list[Rule], list[str]] | None:
-    """1 つのファイル → (ルール, disable の id)。無い・読めないときは None。"""
+def _check_list_name(raw) -> str:
+    """list_names の 1 つの書き方の間違い（無ければ ""）。"""
+    if not isinstance(raw, dict):
+        return "{…} の形でない"
+    unknown = sorted(k for k in raw if k not in LIST_NAME_KEYS)
+    if unknown:
+        return f"知らないキー: {', '.join(map(str, unknown))}"
+    if not isinstance(raw.get("id"), str) or not ID_RE.fullmatch(raw["id"]):
+        return "id が無い（半角の英数字と _ . - で書く）"
+    for k in ("component", "property"):
+        if k not in raw:
+            return f"{k} が無い"
+        v = raw[k]
+        if not (isinstance(v, str) and v) and not (isinstance(v, list) and v and all(isinstance(x, str) and x for x in v)):
+            return f"{k} は文字列か、文字列の配列"
+    if not (isinstance(raw.get("key"), str) and raw["key"]):
+        return "key（名前に使う、要素の中の項目）が無い"
+    return ""
+
+
+def _read(path: str, source: str, warnings: list[str], must: bool) -> tuple[list[Rule], list[str], list[ListName]] | None:
+    """1 つのファイル → (ルール, disable の id, list_names)。無い・読めないときは None。"""
     try:
         with open(path, encoding="utf-8-sig") as f:
             data = json.load(f)
@@ -321,7 +414,7 @@ def _read(path: str, source: str, warnings: list[str], must: bool) -> tuple[list
         warnings.append(f"{source}: いちばん外が {{…}} の形でないので使いません")
         return None
     for k in data:
-        if k not in ("rules", "disable") and not str(k).startswith("_"):
+        if k not in ("rules", "disable", "list_names") and not str(k).startswith("_"):
             warnings.append(f"{source}: 知らないキー {k} は読みません")
     rules: list[Rule] = []
     raws = data.get("rules", [])
@@ -339,11 +432,26 @@ def _read(path: str, source: str, warnings: list[str], must: bool) -> tuple[list
             continue
         seen.add(raw["id"])
         rules.append(Rule(raw, source))
+    names: list[ListName] = []
+    raws = data.get("list_names", [])
+    if not isinstance(raws, list):
+        warnings.append(f"{source}: list_names が配列でないので読みません")
+        raws = []
+    for n, raw in enumerate(raws):
+        name = raw.get("id") if isinstance(raw, dict) and isinstance(raw.get("id"), str) else f"{n + 1} 番目"
+        problem = _check_list_name(raw)
+        if not problem and (raw["id"] in seen):
+            problem = "同じ id が前にある"
+        if problem:
+            warnings.append(f"{source}: list_names の {name} は使いません（{problem}）")
+            continue
+        seen.add(raw["id"])
+        names.append(ListName(raw, source))
     disable = data.get("disable", [])
     if not isinstance(disable, list) or not all(isinstance(x, str) for x in disable):
         warnings.append(f"{source}: disable が文字列の配列でないので読みません")
         disable = []
-    return rules, disable
+    return rules, disable, names
 
 
 def load(textconv: bool = False) -> RuleSet:
@@ -352,9 +460,11 @@ def load(textconv: bool = False) -> RuleSet:
     files: list[str] = []
     std = _read(STD_RULES, os.path.basename(STD_RULES), warnings, must=True)
     rules: dict[str, Rule] = {r.id: r for r in std[0]} if std else {}
+    names: dict[str, ListName] = {x.id: x for x in std[2]} if std else {}
     if std:
         files.append(STD_RULES)
     added: dict[str, Rule] = {}
+    added_names: dict[str, ListName] = {}
     disabled: list[str] = []
     for path in project_files(PROJECT_RULES):
         got = _read(path, PROJECT_RULES, warnings, must=False)
@@ -366,13 +476,19 @@ def load(textconv: bool = False) -> RuleSet:
                 rules[r.id] = r  # 標準を置き換える（場所はそのまま）
             else:
                 added[r.id] = r
+        for x in got[2]:
+            if x.id in names:
+                names[x.id] = x
+            else:
+                added_names[x.id] = x
         for i in got[1]:
-            if i not in rules and i not in added:
+            if i not in rules and i not in added and i not in names and i not in added_names:
                 warnings.append(f"{PROJECT_RULES}: disable の {i} というルールはありません")
             elif i not in disabled:
                 disabled.append(i)
     merged = [r for r in list(added.values()) + list(rules.values()) if r.id not in disabled]
-    return RuleSet(merged, warnings, disabled, files, textconv)
+    merged_names = [x for x in list(added_names.values()) + list(names.values()) if x.id not in disabled]
+    return RuleSet(merged, warnings, disabled, files, textconv, merged_names)
 
 
 _sets: dict[bool, RuleSet] = {}
@@ -401,6 +517,10 @@ def describe(rs: RuleSet) -> list[str]:
         note = "（textconv では効かない）" if r.uses_file else ""
         label = f" 「{r.label}」" if r.collapse else ""
         out.append(f"  {r.id}: {'collapse' if r.collapse else 'ignore'}{label} [{r.source}] {' / '.join(conds)}{note}")
+    if rs.list_names:
+        out.append(f"配列の要素に名前を付ける決まり（list_names）: {len(rs.list_names)} 個")
+        for x in rs.list_names:
+            out.append(f"  {x.id}: [{x.source}] component={','.join(x.component_text)} / property={','.join(x.props_text)} / key={x.key}")
     if rs.disabled:
         out.append(f"止めたルール: {', '.join(rs.disabled)}")
     out.append(f"警告: {len(rs.warnings)} 件")
