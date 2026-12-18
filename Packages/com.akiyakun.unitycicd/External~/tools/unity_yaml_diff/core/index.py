@@ -306,11 +306,13 @@ class Index:
         """その物が本当に書かれているファイルまでたどる → (Index, fileID, 通った元のプレハブのパス)。引けなければ None。
         guid があれば、そのプレハブの中の fileID として引く（PrefabInstance の上書き先）。"""
         idx: Index | None = self.source_index(guid) if guid else self
+        start = None if guid else self  # 出発点のファイル（差分を取っているファイル）は「通ったプレハブ」に入れない
         paths: list[str] = []
         for _ in range(8):  # 入れ子・バリアントの深さの上限（循環よけ）
             if idx is None:
                 return None
-            if idx.depth > 0 and idx.path not in paths:
+            # depth では見ない（同じプレハブが差分を取るファイルとしても読まれていると depth 0 のまま使い回されるため）
+            if idx is not start and idx.path not in paths:
                 paths.append(idx.path)
             d = idx.doc(fid)
             if d is not None and not d.stripped:

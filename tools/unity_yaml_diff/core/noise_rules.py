@@ -37,10 +37,47 @@ VALUE_WORDS = {"none": (NONE_REF, ""), "prefab": ("（プレハブの値）", "�
 MISSING = object()  # その項目が無い
 
 
-def _glob(pat: str, below: bool = False) -> re.Pattern:
-    """* と ? だけが使える形 → 正規表現。below なら、その下の項目（a.b に対する a.b.c）にも合う。"""
-    body = "".join(".*" if ch == "*" else "." if ch == "?" else re.escape(ch) for ch in pat)
-    return re.compile(f"(?:{body})(?:\\..*)?" if below else body, re.S)
+class _Glob:
+    """* と ? だけが使える形。正規表現にすると * が多いときに極端に遅くなる（textconv が固まって見える）ので、
+    戻る所を 1 か所だけ覚える比べ方にする。below なら、その下の項目（a.b に対する a.b.c）にも合う。"""
+
+    def __init__(self, pat: str, below: bool = False):
+        self.pat, self.below = pat, below
+
+    def fullmatch(self, s: str) -> bool:
+        if _glob_match(self.pat, s):
+            return True
+        if self.below:
+            i = s.find(".")
+            while i >= 0:
+                if _glob_match(self.pat, s[:i]):
+                    return True
+                i = s.find(".", i + 1)
+        return False
+
+
+def _glob_match(p: str, s: str) -> bool:
+    i = j = 0
+    star, mark = -1, 0
+    while j < len(s):
+        if i < len(p) and (p[i] == "?" or (p[i] != "*" and p[i] == s[j])):
+            i += 1
+            j += 1
+        elif i < len(p) and p[i] == "*":
+            star, mark = i, j
+            i += 1
+        elif star >= 0:
+            i, mark = star + 1, mark + 1
+            j = mark
+        else:
+            return False
+    while i < len(p) and p[i] == "*":
+        i += 1
+    return i == len(p)
+
+
+def _glob(pat: str, below: bool = False) -> _Glob:
+    return _Glob(pat, below)
 
 
 def clean_prop(p: str) -> str:
@@ -78,7 +115,7 @@ class Rule:
         self._files = [_glob(x) for x in lists["file"]] if "file" in lists else None
         self.uses_file = self._files is not None
         self.conditional = bool(self.has or self._objects or self._prefabs or self._files)
-        # 条件が無く、項目が 1 段の名前だけ → textconv で、先頭の階層のキーを飛ばすだけで済む
+        # 条件も値の決まりも無い（項目が 1 段の名前だけかは TypeRules が見る）→ textconv で、先頭の階層のキーを飛ばすだけで済む
         self.plain = not self.conditional and self.values is None
 
     def component_ok(self, type_name: str) -> bool:
@@ -177,7 +214,8 @@ class DocRules:
             if r.values is not None:
                 if _container(a) or _container(b):
                     continue
-                if _shown(old, a) not in r.values or _shown(new, b) not in r.values:
+                # 片方の版に項目が無いときは、ある側の値だけで見る（textconv が片側の値で見るのとそろえる）
+                if (a is not MISSING and _shown(old, a) not in r.values) or (b is not MISSING and _shown(new, b) not in r.values):
                     continue
             if r.conditional and not r.conds_ok(self.probe):
                 continue
@@ -247,7 +285,7 @@ def _check_rule(raw) -> str:
     unknown = sorted(k for k in raw if k not in RULE_KEYS)
     if unknown:
         return f"知らないキー: {', '.join(map(str, unknown))}"
-    if not isinstance(raw.get("id"), str) or not ID_RE.match(raw["id"]):
+    if not isinstance(raw.get("id"), str) or not ID_RE.fullmatch(raw["id"]):
         return "id が無い（半角の英数字と _ . - で書く）"
     if raw.get("action") not in ("collapse", "ignore"):
         return "action は collapse か ignore"
@@ -276,8 +314,8 @@ def _read(path: str, source: str, warnings: list[str], must: bool) -> tuple[list
         if must:
             warnings.append(f"{source}: ファイルがありません")
         return None
-    except (OSError, ValueError) as e:
-        warnings.append(f"{source}: 読めないので使いません（{e}）")
+    except (OSError, ValueError, RecursionError) as e:  # RecursionError: 入れ子が深すぎる JSON
+        warnings.append(f"{source}: 読めないので使いません（{type(e).__name__}）" if isinstance(e, RecursionError) else f"{source}: 読めないので使いません（{e}）")
         return None
     if not isinstance(data, dict):
         warnings.append(f"{source}: いちばん外が {{…}} の形でないので使いません")

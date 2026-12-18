@@ -69,7 +69,7 @@ def diff_value(old: Index, new: Index, a, b, path: str, rows: list, rules=None):
                 rule = rules.check(old, new, p, a.get(k, MISSING), b.get(k, MISSING))
                 if rule is not None:
                     if rule.collapse and not deep_eq(a.get(k), b.get(k)):
-                        rows.append(("auto", rule.label, "", ""))
+                        rows.append(("auto", rule.label, _top(p), ""))
                     continue
             if k not in b:
                 rows.append(("chg", p, fmt_value(old, a[k]), NO_ITEM))
@@ -83,6 +83,12 @@ def diff_value(old: Index, new: Index, a, b, path: str, rows: list, rules=None):
         return
     if deep_eq(a, b):
         return
+    if rules is not None and path.endswith("]"):  # 配列の要素（値・参照がじかに並ぶもの）もルールで見る
+        rule = rules.check(old, new, path, a, b)
+        if rule is not None:
+            if rule.collapse:
+                rows.append(("auto", rule.label, _top(path), ""))
+            return
     sa, sb = fmt_value(old, a), fmt_value(new, b)
     ra, rb = ref_of(a), ref_of(b)
     if sa == sb:
@@ -121,18 +127,46 @@ def diff_list(old: Index, new: Index, a: list, b: list, path: str, rows: list, r
         for k in range(n):
             diff_value(old, new, a[i1 + k], b[j1 + k], f"{path}[{j1 + k}]", local, rules)
         for k in range(i1 + n, i2):
-            local.append(("del", f"{path}[{k}]", fmt_value(old, a[k]), ""))
+            if not _by_rule(old, new, f"{path}[{k}]", a[k], MISSING, local, rules):
+                local.append(("del", f"{path}[{k}]", fmt_value(old, a[k]), ""))
         for k in range(j1 + n, j2):
-            local.append(("ins", f"{path}[{k}]", "", fmt_value(new, b[k])))
+            if not _by_rule(old, new, f"{path}[{k}]", MISSING, b[k], local, rules):
+                local.append(("ins", f"{path}[{k}]", "", fmt_value(new, b[k])))
+    # ルールで件数だけにした行は、「まとめて変わった」の数に入れず、そのまま件数に回す
+    autos = [r for r in local if r[0] == "auto"]
+    local = [r for r in local if r[0] != "auto"]
     if len(local) > COLLAPSE:
         rows.append(("sum", path, f"{len(a)} 個", f"{len(b)} 個 / {len(local)} か所"))
     else:
         rows.extend(local)
+    rows.extend(autos)
+
+
+def _top(prop: str) -> str:
+    """項目の先頭（a[2].b → a）。件数は「物 1 つ・ルール・先頭の項目」ごとに 1 件にする。"""
+    return prop.split(".", 1)[0].split("[", 1)[0]
+
+
+def _by_rule(old: Index, new: Index, path: str, a, b, rows: list, rules) -> bool:
+    """配列に足された・消えた要素がルールに当たれば、件数だけの行にする（出さないルールなら何も足さない）。当たったら True。"""
+    if rules is None:
+        return False
+    rule = rules.check(old, new, path, a, b)
+    if rule is None:
+        return False
+    if rule.collapse:
+        rows.append(("auto", rule.label, _top(path), ""))
+    return True
 
 
 def rows_to_changes(rows: list, where: str, anchor: str) -> list[Change]:
     out = []
+    seen_auto: set[tuple[str, str]] = set()
     for kind, prop, sa, sb in rows:
+        if kind == "auto":  # 同じルール・同じ先頭の項目は 1 件
+            if (prop, sa) in seen_auto:
+                continue
+            seen_auto.add((prop, sa))
         if kind == "chg":
             out.append(mk("changed", where, "." + prop, sa, sb, anchor))
         elif kind == "ins":

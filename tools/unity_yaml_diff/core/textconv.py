@@ -22,7 +22,7 @@ from .yaml_reader import ref_of
 
 # 行にしない項目（階層パス・型名ですでに表しているもの、並び順だけのもの）。
 # 自動で変わる項目は、ルール（noise_rules）に当たった行を出さない（件数だけ出すルールも、出さないルールも同じ）
-SKIP_KEYS = IGNORE_KEYS | {"m_Name", "m_Father", "m_RootOrder", "m_Script", "m_EditorClassIdentifier"}
+SKIP_KEYS = IGNORE_KEYS | {"m_Name", "m_Father", "m_RootOrder", "m_Script"}  # m_EditorClassIdentifier はルール（止めれば出る）
 LONG = 60
 NEG_ZERO_RE = re.compile(r"-0(\.0*)?")
 
