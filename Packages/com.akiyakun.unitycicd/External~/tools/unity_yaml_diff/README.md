@@ -103,7 +103,6 @@ textconv では、当たった行を出しません（件数も出ません）�
 | `auto-local-aabb` / `auto-sprite-tiling` / `auto-shape-texture` | `m_LocalAABB`・`m_SpriteTilingProperty`・`m_ShapeTexture`（形やスプライトから計算される） |
 | `runtime-mesh` | MeshFilter のメッシュが「なし」とプレハブの値の間で変わっただけで、同じ GameObject に Spine（SkeletonAnimation など）か 3D の TextMeshPro があるとき |
 | `editor-class-identifier` | `m_EditorClassIdentifier`（スクリプトの名前・場所を変えると Unity が書き直す） |
-| `sorting-layer-index` | レンダラー・SortingGroup の `m_SortingLayer`（Sorting Layer の並び順の番号。Sorting Layer を変えたときは `m_SortingLayerID` の行が出る） |
 
 ### 書き方
 
@@ -155,11 +154,11 @@ textconv では、当たった行を出しません（件数も出ません）�
 }
 ```
 
-プロジェクトのルール（`unity_yaml_diff_rules.json`）。敵のプレハブの中で、エディタの表示用に自動で入れ替える子（`EditorPreview`）の絵を件数だけにし、標準のルールを 1 つ止める:
+プロジェクトのルール（`unity_yaml_diff_rules.json`）。敵のプレハブの中で、エディタの表示用に自動で入れ替える子（`EditorPreview`）の絵を件数だけにし、標準のルールを 1 つ止める（`m_EditorClassIdentifier` の行も出す）:
 
 ```json
 {
-  "disable": ["sorting-layer-index"],
+  "disable": ["editor-class-identifier"],
   "rules": [
     {
       "id": "enemy-editor-preview",

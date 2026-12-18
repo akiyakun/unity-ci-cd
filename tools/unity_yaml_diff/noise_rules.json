@@ -45,14 +45,6 @@
       "label": "m_EditorClassIdentifier",
       "property": "m_EditorClassIdentifier",
       "note": "スクリプトのアセンブリ・名前空間・クラス名。Unity が m_Script から書き直す"
-    },
-    {
-      "id": "sorting-layer-index",
-      "action": "collapse",
-      "label": "m_SortingLayer",
-      "component": ["*Renderer", "SortingGroup"],
-      "property": "m_SortingLayer",
-      "note": "Sorting Layer の並び順の番号。m_SortingLayerID（Sorting Layer そのもの）から決まる。Sorting Layer を変えたときは m_SortingLayerID の行が出る"
     }
   ]
 }

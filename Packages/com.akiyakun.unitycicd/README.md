@@ -18,7 +18,7 @@ Player設定でシンボル`__USE_UNICICD_BUILDMENU__`を追加します。
 
 ## 1.2.6
 * `tools/unity_yaml_diff` : Unity やパッケージが自動で書き直す項目のルールを、コードから JSON に分けた(標準 `noise_rules.json`、プロジェクト `unity_yaml_diff_rules.json`。足す・同じ id で置き換える・`disable` で止める)。一覧の最後の行に、ルールごとの件数を出す。`--check-rules` で読めたルールと警告を確かめられる
-* 標準のルール: 今までの `m_LocalAABB`・`m_SpriteTilingProperty`・`m_ShapeTexture` に、`m_EditorClassIdentifier` と、レンダラー・SortingGroup の `m_SortingLayer`(Sorting Layer の並び順の番号)を足した。MeshFilter の `m_Mesh`(なし ↔ プレハブの値)は、同じ GameObject に Spine か 3D の TextMeshPro があるときだけにした
+* 標準のルール: 今までの `m_LocalAABB`・`m_SpriteTilingProperty`・`m_ShapeTexture` に、`m_EditorClassIdentifier` を足した。MeshFilter の `m_Mesh`(なし ↔ プレハブの値)は、同じ GameObject に Spine か 3D の TextMeshPro があるときだけにした
 
 ## 1.2.5
 * `tools/unity_yaml_diff` : 作業ツリーを読むとき(一覧で作業ツリーと比べるとき、git・Fork の差分の作業ツリーの側)は、表に無い guid があれば、まだ git add していない .meta からも探すようにした(新しいスクリプトや、Unity の中で移動しただけのアセットの名前が出る)。探すのは見つからないときに 1 回だけで、git が一時フォルダのファイルを渡すコミットの側では探さない
