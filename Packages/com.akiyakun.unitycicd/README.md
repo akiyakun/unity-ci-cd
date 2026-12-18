@@ -13,8 +13,13 @@ Player設定でシンボル`__USE_UNICICD_BUILDMENU__`を追加します。
 # 更新手順(既存プロジェクト)
 パッケージを更新したら以下を行います。
 1. プロジェクト直下の`cicd_config.json`の`"version"`をパッケージのバージョン(`CICDConfig.CurrentVersion`)に書き換えます。書き換えるまではUnity起動時にエラーログが出ます。
-2. `tools/`フォルダはUnity Editor起動時に自動で上書きコピーされます(`tools/cicd/cicd_version`がパッケージのバージョンと異なる場合)。プロジェクト側で変更したファイルは上書きされるので注意してください。
+2. `tools/`フォルダはUnity Editor起動時に自動で上書きコピーされます(`tools/cicd/cicd_version`がパッケージのバージョンより古い場合)。プロジェクト側で変更したファイルは上書きされるので注意してください。`tools/` の方が新しいとき(古い unity-ci-cd を使っている PC)はコピーせず、警告を出します。
 3. `cicd_config.json`の`runners > unity_path`を現在使っているUnityのパスに合わせます。
+
+## 1.2.7
+* Unity を開いたときに、`tools/unity_yaml_diff` を git の textconv(`diff.unityyaml.textconv`・`diff.unityyaml.cachetextconv`)に自動で登録するようにした(`Editor/UnityYamlDiffGitSetup.cs`。1 回の起動につき 1 回、batchmode では何もしない)。Python はフルパスで書き、textconv のキャッシュを作り直す鍵(`--key`。tools の版とプロジェクトの表の中身のハッシュ)を付ける。自分で入れた別の textconv は上書きしない。入れたくない PC は `git config --bool unityyaml.autosetup false`。詳しくは `tools/unity_yaml_diff/README.md` の「設定」
+* `tools/unity_yaml_diff` : `--key` を受け取って読み捨てるようにした(git の textconv のキャッシュを作り直す合図)
+* `tools/` のコピーは、パッケージのバージョンの方が新しいときだけにした。`tools/` の方が新しいとき(古い unity-ci-cd 本体を使っている PC)はコピーせず、「unity-ci-cd 本体を pull してください」と警告を出す
 
 ## 1.2.6
 * `tools/unity_yaml_diff` : Unity やパッケージが自動で書き直す項目のルールを、コードから JSON に分けた(標準 `noise_rules.json`、プロジェクト `unity_yaml_diff_rules.json`。足す・同じ id で置き換える・`disable` で止める)。一覧の最後の行に、ルールごとの件数を出す。`--check-rules` で読めたルールと警告を確かめられる

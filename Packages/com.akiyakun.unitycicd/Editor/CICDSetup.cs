@@ -43,11 +43,22 @@ namespace UnityCICD.Editor
                 return;
             }
 
-            // バージョンが異なる場合コピーする
+            // パッケージのバージョンの方が新しい場合だけコピーする(古いパッケージで、新しい tools を戻さない)
             try
             {
                 Version ver = Version.Parse(File.ReadAllText(versionFilePath));
-                if (ver != new Version(CICDConfig.CurrentVersion))
+                Version current = new Version(CICDConfig.CurrentVersion);
+                if (ver > current)
+                {
+                    // 古い unity-ci-cd 本体にリンクしている PC。Editor のドメインのリロードごとには出さない
+                    const string warnedKey = "UnityCICD.CICDSetup.OldPackageWarned";
+                    if (!SessionState.GetBool(warnedKey, false))
+                    {
+                        SessionState.SetBool(warnedKey, true);
+                        Debug.LogWarning($"[unity-ci-cd] {VersionFile} は v{ver} で、このパッケージ(v{current})より新しいので tools/ をコピーしませんでした。unity-ci-cd 本体を pull してください。");
+                    }
+                }
+                else if (ver < current)
                 {
                     // Debug.Log("copy. different a version");
                     CopyExternalFiles();

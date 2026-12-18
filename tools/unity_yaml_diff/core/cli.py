@@ -40,6 +40,22 @@ def changed_files(git: Git, a: str | None, b: str | None, cached: bool, paths: l
     return [r for r in res if r[3].endswith(TARGET_EXTS) or r[2].endswith(TARGET_EXTS)]
 
 
+def _drop_key(argv: list[str]) -> list[str]:
+    """--key（値ごと）を取り除く。--textconv の前後どちらに書いても、--textconv がファイルの代わりに --key を取らないように。"""
+    res: list[str] = []
+    skip = False
+    for x in argv:
+        if skip:
+            skip = False
+            if not x.startswith("-"):  # --key の値（--key --textconv のように値が無いときは、次の引数を取らない）
+                continue
+        if x == "--key":
+            skip = True
+        elif not x.startswith("--key="):
+            res.append(x)
+    return res
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         # textconv は Windows でも改行を \n のまま出す（\r\n だと git diff の行末に ^M が出て、Mac と結果も変わる）
@@ -52,12 +68,14 @@ def main() -> int:
     ap.add_argument("--json", action="store_true", help="JSON で出す")
     ap.add_argument("--textconv", metavar="FILE", help="1 つのファイルを読める行にして出す（git の textconv 用）")
     ap.add_argument("--check-rules", action="store_true", help="自動で変わる項目のルール（noise_rules.json・unity_yaml_diff_rules.json）を読んで、使うルールと警告を出す")
+    # git は textconv の結果のキャッシュを textconv のコマンドの文字列で見分けるので、鍵を変えるとキャッシュを作り直す（値は使わない）
+    ap.add_argument("--key", metavar="KEY", help="読み捨てる（git の textconv のキャッシュを作り直す合図）")
     argv = sys.argv[1:]
     paths: list[str] = []
     if "--" in argv:
         k = argv.index("--")
         argv, paths = argv[:k], argv[k + 1 :]
-    ns = ap.parse_args(argv)
+    ns = ap.parse_args(_drop_key(argv))
     if ns.textconv:
         # Fork などは textconv が失敗すると固まって見えるので、読めないときは元の中身を出して必ず 0 で終わる
         from .textconv import textconv

@@ -1,5 +1,5 @@
 {
-  "version": "1.2.6",
+  "version": "1.2.7",
   "environment": {
     "build_settings_path": "Assets/Editor/BuildSettings.asset",
     "agent": "BuildServer"

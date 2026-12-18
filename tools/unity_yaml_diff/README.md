@@ -29,24 +29,42 @@ python tools/unity_yaml_diff/unity_yaml_diff.py --check-rules   # 自動で変�
 `--textconv ファイル` は、1 つのファイルを「階層パス (コンポーネント).項目 = 値」の行にして出します。
 git の textconv に登録すると、`git diff`・`git log -p`・Fork の差分が YAML の代わりにこの行で出ます。
 
-リポジトリで 1 回だけ設定します（設定は自分の PC の .git/config に入ります）。
+### 設定（Unity を開くと自動で入ります）
+
+unity-ci-cd 1.2.7 からは、Unity を開いたとき（1 回の起動につき 1 回）に、リポジトリの git の設定（自分の PC の .git/config。worktree も共通）へ次の 2 つを自動で入れます（`Editor/UnityYamlDiffGitSetup.cs`）。
 
 ```
-git config diff.unityyaml.textconv "python tools/unity_yaml_diff/unity_yaml_diff.py --textconv"
-git config diff.unityyaml.cachetextconv true
+diff.unityyaml.textconv      = "C:/Path/To/python.exe" -B tools/unity_yaml_diff/unity_yaml_diff.py --key 1.2.7-a1b2c3d4 --textconv
+diff.unityyaml.cachetextconv = true
 ```
 
-- git は textconv をリポジトリのいちばん上のフォルダから動かします。パスはそこからの相対で書きます。
-  Unity プロジェクトがリポジトリの下のフォルダ（例 `MyGame/`）にあるときは `python MyGame/tools/unity_yaml_diff/unity_yaml_diff.py --textconv` にします。
-- `python -B` にすると `__pycache__` を作りません。
+- Python はフルパスで書きます（Fork などのアプリから git を動かしたときに、PATH の違いで別の Python や Microsoft Store の仮の python が動かないように）。
+  Windows は `py -3`、無ければ `python`、Mac は `python3` を実際に動かして、Python 3.9 以上で、Microsoft Store の仮の python（`WindowsApps` の中）でないものを使います。
+  見つからないときは設定を入れず、Console に警告を 1 行出します（textconv が動かないと Fork が固まって見えるため）。
+- git は textconv をリポジトリのいちばん上のフォルダから動かすので、ツールのパスはそこからの相対です。Unity プロジェクトがリポジトリの下のフォルダ（例 `MyGame/`）にあるときは `MyGame/tools/unity_yaml_diff/unity_yaml_diff.py` になります。
+- `-B` で `__pycache__` を作りません。
+- 今の値と同じなら書きません。今の値が空か、`unity_yaml_diff.py` を含むときだけ書き換えます。自分で別の textconv を入れているときは、そのままにします。
+- 自動で入れたくない PC では `git config --bool unityyaml.autosetup false` にします（何もしなくなります）。
+- git が無い・リポジトリの外のときは、Console に警告を 1 行出して何もしません。batchmode（CI など）でも何もしません。
+- 同じリポジトリの worktree は git の設定とキャッシュを共有するので、鍵は最後に Unity を開いた worktree のものになります。worktree ごとに tools の版やプロジェクトの表が違うと、開くたびにキャッシュが作り直され、ほかの worktree の差分が違うルールで残ることもあります（そのときは下の `git update-ref -d …` で消します）。
+- 1.2.7 より前の `unity_yaml_diff.py` は `--key` を知らずに失敗します。`.gitattributes` に `diff=unityyaml` を足すのは、tools が 1.2.7 以上になってからにします（.gitattributes は作業ツリーのものを使うので、`diff=unityyaml` を足す前のブランチでは textconv は動かず、困りません）。
+- 手で入れるときは、上の形（Python のパスは自分の PC のもの）で `git config diff.unityyaml.textconv "…"` と `git config diff.unityyaml.cachetextconv true` を実行します。
+
+### キャッシュと --key
+
 - `cachetextconv true` にすると、変換した結果を git が残すので、同じコミットの 2 回目からはほぼ一瞬で出ます（作業ツリーの変更は毎回変換します）。
-- git が残すのは「そのコミットのファイルを変換した結果」です。ツールや名前の表（`inspector_names.json`・`unity_yaml_diff_names.json`）・ルール（`noise_rules.json`・`unity_yaml_diff_rules.json`）を新しくしたときや、元のプレハブ・スクリプト・アセットの名前や場所が変わった後に、前のコミットの名前が古いままに見えたら、`git update-ref -d refs/notes/textconv/unityyaml` で残っている結果を消します。
+- `--key` は git の textconv のキャッシュを作り直す合図です。ツールは値を読み捨てます（一覧でも textconv でも。`--textconv` の前後どちらに書いても構いません）。
+  git はキャッシュ（`refs/notes/textconv/unityyaml`）を textconv のコマンドの文字列で見分け、違えば捨てて作り直します（git の notes-cache.c）。
+- 自動の設定では、鍵を「unity-ci-cd の版（`tools/cicd/cicd_version`）- プロジェクトの表（リポジトリのいちばん上と Unity プロジェクトのいちばん上の `unity_yaml_diff_rules.json`・`unity_yaml_diff_names.json`）の中身の短いハッシュ」にします。ツールの版やプロジェクトの表が変わると、次に Unity を開いたときに鍵が変わり、前のコミットの差分も新しいルールで作り直されます。
+- git が残すのは「そのコミットのファイルを変換した結果」です。元のプレハブ・スクリプト（`[DisplayName]`）・アセットの名前や場所が変わったときは鍵が変わらないので、前のコミットの名前が古いままに見えたら、`git update-ref -d refs/notes/textconv/unityyaml` で残っている結果を消します。
 - ツールも `.git` の中に次のキャッシュを残して使い回します。どれも消して構いません（次に作り直します）。
   - `unity_yaml_diff_guids/` : `.meta` の guid の表。版ごとに 1 ファイル、新しい 6 件
   - `unity_yaml_diff_prefabs/` : 元のプレハブを読んだ結果。中身ごとに 1 ファイル、全体で 200 MB まで（古いものから消す）。鍵はプレハブの中身なので、プレハブを直せば読み直します
   - `unity_yaml_diff_packages.json` : git で管理していないパッケージ（`Library/PackageCache`）の guid の表。パッケージの版が変わったら作り直します
 
-.gitattributes（または .git/info/attributes）に次を足します。
+### 対象のファイル（.gitattributes）
+
+上の設定だけでは効きません。.gitattributes（または .git/info/attributes）に次を足します。
 
 ```
 *.unity  diff=unityyaml
@@ -136,7 +154,7 @@ textconv では、当たった行を出しません（件数も出ません）�
 - `python tools/unity_yaml_diff/unity_yaml_diff.py --check-rules` で、読んだファイル・使うルール・警告を確かめられます（警告があれば終了コード 1）。
 - textconv では、プレハブのファイルそのものを開いたときは、そのファイルのパスが分からないので、`prefab` はそのファイルの中に直接ある物には当たりません（一覧では当たります）。
 - `same_object_has` は、その物が書かれているプレハブ（か、今のファイル）の中のコンポーネントを見ます。プレハブの物に、外側のプレハブやシーンで後から足したコンポーネントは見ません。
-- ルールを変えた後、前のコミットの差分が古いままに見えたら、`git update-ref -d refs/notes/textconv/unityyaml` で消します。
+- プロジェクトのルールを変えたときは、次に Unity を開くと前のコミットの差分も作り直されます（上の「キャッシュと --key」）。Unity を開かずに確かめるときや、自動の設定を使っていないときは、`git update-ref -d refs/notes/textconv/unityyaml` で残っている結果を消します。
 
 ### 例
 
