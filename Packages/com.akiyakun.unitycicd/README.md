@@ -16,6 +16,10 @@ Player設定でシンボル`__USE_UNICICD_BUILDMENU__`を追加します。
 2. `tools/`フォルダはUnity Editor起動時に自動で上書きコピーされます(`tools/cicd/cicd_version`がパッケージのバージョンより古い場合)。プロジェクト側で変更したファイルは上書きされるので注意してください。`tools/` の方が新しいとき(古い unity-ci-cd を使っている PC)はコピーせず、警告を出します。
 3. `cicd_config.json`の`runners > unity_path`を現在使っているUnityのパスに合わせます。
 
+## 1.2.8
+* Unity を開いたとき・パッケージが変わったときに、`Library/PackageCache` のアセットの guid とパスの表を `.git` の中(`unity_yaml_diff_packages_unity.json`)に書き出すようにした(`Editor/UnityYamlDiffPackageTable.cs`)。guid は AssetDatabase から聞き、`Samples~` など Unity が読まないフォルダの中だけ `.meta` を読む。重いところは別のスレッドで動かし、AssetDatabase に聞くのは 1 フレームに少しずつにして、Unity の起動を止めない。表の鍵(PackageCache の中の名前)が前に書いたものと同じなら書かない。batchmode では何もしない
+* `tools/unity_yaml_diff` : Unity が書いた表が今の `Library/PackageCache` のものなら、それを使うようにした(`.meta` を読まないので、Fork などで最初に差分を出すときが速くなる)。表が無い・合わない・壊れているときは今までどおり `.meta` を読む。出力は前と同じ
+
 ## 1.2.7
 * Unity を開いたときに、`tools/unity_yaml_diff` を git の textconv(`diff.unityyaml.textconv`・`diff.unityyaml.cachetextconv`)に自動で登録するようにした(`Editor/UnityYamlDiffGitSetup.cs`。1 回の起動につき 1 回、batchmode では何もしない)。Python はフルパスで書き、textconv のキャッシュを作り直す鍵(`--key`。tools の版とプロジェクトの表の中身のハッシュ)を付ける。自分で入れた別の textconv は上書きしない。入れたくない PC は `git config --bool unityyaml.autosetup false`。詳しくは `tools/unity_yaml_diff/README.md` の「設定」
 * `tools/unity_yaml_diff` : `--key` を受け取って読み捨てるようにした(git の textconv のキャッシュを作り直す合図)

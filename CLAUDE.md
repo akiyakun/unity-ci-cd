@@ -10,6 +10,7 @@ Unity 用の CI/CD パッケージです。目的は、Unity プロジェクト�
   * `External~/tools` : ビルド・テスト用スクリプト。Editor 起動時に `CICDSetup` がプロジェクト直下の `tools/` にコピーします
     * プロジェクトの `tools/cicd/cicd_version` が `CICDConfig.CurrentVersion` より古いとき(またはファイルが無いとき)に上書きコピーします。新しいとき(古いパッケージ)はコピーせず警告します
     * `tools/unity_yaml_diff` は、Editor 起動時に `UnityYamlDiffGitSetup` が git の textconv に登録します(ツールの README の「設定」)
+    * ツールが使うパッケージの guid の表は、Editor 起動時とパッケージが変わったときに `UnityYamlDiffPackageTable` が `.git` の中に書き出します(ツールの README の「キャッシュと --key」)
     * `External~/tools/unity_yaml_diff` : シーン・プレハブの差分を読める形で出すツール(使い方はその中の README.md)
   * `External~/cicd_config.json` : プロジェクト直下に `cicd_config.json` が無いときだけコピーされる設定ファイルの雛形
   * `Templates~/` : CI 設定のテンプレート(GitHub Actions、GitLab CI)

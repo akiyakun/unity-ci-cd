@@ -12,6 +12,10 @@ GUID_CACHE_DIR = "unity_yaml_diff_guids"  # <git-dir> の下。鍵ごとに 1 �
 GUID_CACHE_KEEP = 6  # 残すファイルの数（更新時刻の新しい順）
 GUID_CACHE_VERSION = "2"  # 引き方や残す形を変えたら上げる（古い結果を使わないように、鍵に入れる）
 PKG_CACHE = "unity_yaml_diff_packages.json"
+# Unity が開いたとき・パッケージが変わったときに書く同じ表（unity-ci-cd の Editor/UnityYamlDiffPackageTable.cs）。
+# 形を変えたら、C# の Format と一緒に UNITY_TABLE_FORMAT を上げる
+PKG_CACHE_UNITY = "unity_yaml_diff_packages_unity.json"
+UNITY_TABLE_FORMAT = 1
 # 利用者の git の設定（grep.lineNumber など）で出力の形が変わらないように、毎回決めて渡す
 GREP_CONFIG = ("-c", "core.quotePath=false", "-c", "grep.lineNumber=false", "-c", "grep.column=false",
                "-c", "grep.patternType=basic", "-c", "grep.fullName=false", "-c", "grep.fallbackToNoIndex=false")
@@ -104,13 +108,20 @@ class GuidMap:
         return self._pkg
 
     def _pkg_cached(self) -> dict[str, tuple]:
-        """PackageCache を全部見るのは遅いので、結果を .git の中に保存して使い回す（パッケージの版が変わったら作り直す）。"""
-        caches = [os.path.join(self.git.root, top, "Library", "PackageCache") for top in os.listdir(self.git.root)]
-        caches = [c for c in caches if os.path.isdir(c)]
-        if not caches:
+        """PackageCache を全部見るのは遅いので、結果を .git の中に保存して使い回す（パッケージの版が変わったら作り直す）。
+        Unity が書いた表が今の PackageCache のものなら、それを使う（.meta を 1 つも読まない）。"""
+        tops = [top for top in os.listdir(self.git.root) if os.path.isdir(os.path.join(self.git.root, top, "Library", "PackageCache"))]
+        if not tops:
             return {}
-        key = sorted(f"{c}|{d}" for c in caches for d in os.listdir(c))
+        caches = [os.path.join(self.git.root, top, "Library", "PackageCache") for top in tops]
+        names = [os.listdir(c) for c in caches]
         gitdir = self.git_dir()  # git を何度も起動しない
+        if gitdir:
+            unity_key = sorted(f"{top}/Library/PackageCache|{d}" for top, ns in zip(tops, names) for d in ns)
+            m = unity_table(os.path.join(gitdir, PKG_CACHE_UNITY), unity_key)
+            if m is not None:
+                return m
+        key = sorted(f"{c}|{d}" for c, ns in zip(caches, names) for d in ns)
         cache_file = os.path.join(gitdir, PKG_CACHE) if gitdir else None
         key = [f"v{GUID_CACHE_VERSION}"] + key
         data = read_json(cache_file) if cache_file else None
@@ -196,6 +207,18 @@ class GuidMap:
             text = self.git.read(r[1], r[0] + ".meta") or ""
             self._names[r] = parse_meta_names(text)
         return self._names[r].get(fid)
+
+
+def unity_table(path: str, key: list) -> dict[str, tuple] | None:
+    """Unity が書いた表。無い・壊れている・別の PackageCache のもの（鍵が違う）なら None。
+    鍵は PackageCache の中の名前の一覧（「<プロジェクト>/Library/PackageCache|<名前>」）。並びは問わない。"""
+    data = read_json(path)
+    if not isinstance(data, dict) or data.get("format") != UNITY_TABLE_FORMAT:
+        return None
+    k, m = data.get("key"), data.get("map")
+    if not isinstance(k, list) or not all(isinstance(x, str) for x in k) or sorted(k) != key or not isinstance(m, dict):
+        return None
+    return {g: (p, None) for g, p in m.items() if isinstance(p, str)}
 
 
 def meta_guid(full_path: str) -> str | None:

@@ -218,15 +218,15 @@ namespace UnityCICD.Editor
             return r != null && r.ExitCode == 0 ? r.Output : null;
         }
 
-        class Result
+        internal class Result
         {
             public int ExitCode;
             public string Output;
             public string Error;
         }
 
-        // コマンドを動かす。起動できない・時間切れのときは null
-        static Result Run(string fileName, string arguments, string workDir)
+        // コマンドを動かす。起動できない・時間切れのときは null(UnityYamlDiffPackageTable も使う)
+        internal static Result Run(string fileName, string arguments, string workDir)
         {
             var info = new ProcessStartInfo(fileName, arguments)
             {

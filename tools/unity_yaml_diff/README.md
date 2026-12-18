@@ -61,6 +61,7 @@ diff.unityyaml.cachetextconv = true
   - `unity_yaml_diff_guids/` : `.meta` の guid の表。版ごとに 1 ファイル、新しい 6 件
   - `unity_yaml_diff_prefabs/` : 元のプレハブを読んだ結果。中身ごとに 1 ファイル、全体で 200 MB まで（古いものから消す）。鍵はプレハブの中身なので、プレハブを直せば読み直します
   - `unity_yaml_diff_packages.json` : git で管理していないパッケージ（`Library/PackageCache`）の guid の表。パッケージの版が変わったら作り直します
+  - `unity_yaml_diff_packages_unity.json` : 上と同じ表を、Unity が開いたとき・パッケージが変わったときに書いたもの（unity-ci-cd 1.2.8 から。`Editor/UnityYamlDiffPackageTable.cs`）。今の `Library/PackageCache` のものなら、ツールはこちらを使って `.meta` を読みません（冷えたディスクでは、全部読むのに数十秒〜数分かかるため）。Unity を開いていない PC や CI、`Library/PackageCache` のある Unity プロジェクトがリポジトリに 2 つ以上あるときは、今までどおり `.meta` を読みます
 
 ### 対象のファイル（.gitattributes）
 
