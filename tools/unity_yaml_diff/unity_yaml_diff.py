@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Unity のシーン・プレハブの差分を、人が読める一覧にして出す。
+"""Unity のシーン・プレハブ・Animator Controller の差分を、人が読める一覧にして出す。
 
-git の 2 つの版の .unity / .prefab を比べ、fileID を GameObject の階層パス・コンポーネント名に
-引き直して「何が追加・削除・変更されたか」を出します。Unity は使いません。
+git の 2 つの版の .unity / .prefab / .controller を比べ、fileID を GameObject の階層パス・コンポーネント名
+（.controller はステート・遷移の名前）に引き直して「何が追加・削除・変更されたか」を出します。Unity は使いません。
 
 使い方（リポジトリのどこからでも）:
   python unity_yaml_diff.py                     # HEAD と作業ツリー

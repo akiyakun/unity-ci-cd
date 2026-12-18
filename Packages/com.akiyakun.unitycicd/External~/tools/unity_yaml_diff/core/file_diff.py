@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from .settings import SAME_GROUP
 from .yaml_reader import ref_of, to_int
 from .index import Index, join_where
+from .animator import DEST_KEYS, TRANSITIONS
 from .changes import Change, RANK, canon, diff_value, mk, rows_to_changes
 from .prefab import instance_mods, mod_rows
 from . import noise_rules
@@ -73,8 +74,8 @@ def finish(fr: FileResult) -> None:
             groups.setdefault(("same", c.detail, c.old, c.new, typ), []).append(i)
         elif c.kind == "added" and c.detail.startswith("."):
             groups.setdefault(("addsame", IDX_RE.sub("[]", c.detail), "", c.new, typ), []).append(i)
-        elif c.kind == "added" and anchors.get(c.anchor) == 1 and "/" in c.where:
-            # 中身の設定行を持たない GameObject の追加は、同じ親・同じ中身ごとにまとめる
+        elif c.kind == "added" and anchors.get(c.anchor) == 1 and "/" in c.where and not fr.path.endswith(".controller"):
+            # 中身の設定行を持たない GameObject の追加は、同じ親・同じ中身ごとにまとめる（Animator Controller の物は親を名前から取れないのでまとめない）
             groups.setdefault(("addgo", c.where.rsplit("/", 1)[0], c.detail), []).append(i)
     drop: set[int] = set()
     first: dict[int, Change] = {}
@@ -190,9 +191,21 @@ def diff_indexes(old: Index, new: Index) -> list[Change]:
             continue
         ch.append(mk("removed", old.describe(f), anchor=old.resolve(f)[0] or ""))
 
+    if new.anim is not None or old.anim is not None:
+        # Animator Controller のステート・遷移など（GameObject にもコンポーネントにも入らない物）
+        is_obj = lambda d: (not d.stripped) and d.type_name not in ("GameObject", "PrefabInstance") and "m_GameObject" not in d.props
+        for f in kset(n, is_obj) - kset(o, is_obj):
+            ch.append(mk("added", new.describe(f), new.anim.added_detail(n[f]) if new.anim else "", anchor=new.resolve(f)[0] or ""))
+        for f in kset(o, is_obj) - kset(n, is_obj):
+            ch.append(mk("removed", old.describe(f), anchor=old.resolve(f)[0] or ""))
+
+    anim = old.anim is not None and new.anim is not None
     for f in set(o) & set(n):
         od, nd = o[f], n[f]
-        if od.stripped or nd.stripped or od.props == nd.props:
+        if od.stripped or nd.stripped:
+            continue
+        # 遷移の順番は、ほかの物（遷移元のステート）の項目で決まるので、Animator Controller は直した形で比べる
+        if od.props == nd.props and not (anim and od.type_name in TRANSITIONS and old.anim.view(od) != new.anim.view(nd)):
             continue
         if is_pi(od):
             ch.extend(diff_prefab_instance(old, new, f))
@@ -202,6 +215,11 @@ def diff_indexes(old: Index, new: Index) -> list[Change]:
         rows: list = []
         a = {k: v for k, v in od.props.items() if k not in ("m_Name", "m_Father")} if is_go(nd) or nd.type_name in ("Transform", "RectTransform") else od.props
         b = {k: v for k, v in nd.props.items() if k not in ("m_Name", "m_Father")} if is_go(nd) or nd.type_name in ("Transform", "RectTransform") else nd.props
+        if anim:  # 名前で合わせた形で比べる（core/animator.py）
+            a, b = old.anim.view(od), new.anim.view(nd)
+            # 遷移先を変えたときだけ「遷移先」を出す（遷移先のステートの名前を変えただけなら、そのステートの行に出る）
+            if nd.type_name in TRANSITIONS and any(od.props.get(k) != nd.props.get(k) for k in DEST_KEYS):
+                a, b = {"遷移先": old.anim.dest(f), **a}, {"遷移先": new.anim.dest(f), **b}
         diff_value(old, new, a, b, "", rows, rules.for_doc(old, new, f, t, p or "?"))
         ch.extend(rows_to_changes(rows, where, p or ""))
         if is_go(nd) and str(od.props.get("m_Name")) != str(nd.props.get("m_Name")):
@@ -254,8 +272,13 @@ def sort_changes(ch: list[Change]) -> list[Change]:
 
 
 def describe_new_file(idx: Index) -> list[Change]:
-    """新しいファイル: ルートと中身の数。バリアントなら元のプレハブと足した物。"""
+    """新しいファイル: ルートと中身の数。バリアントなら元のプレハブと足した物。Animator Controller は中身の数。"""
     ch = []
+    if idx.anim is not None:
+        for d in idx.docs.values():
+            if d.type_name == "AnimatorController":
+                ch.append(mk("added", idx.describe(d.file_id), idx.anim.summary()))
+        return ch
     gos = [d for d in idx.docs.values() if d.type_name == "GameObject" and not d.stripped]
     for d in idx.docs.values():
         if d.type_name in ("Transform", "RectTransform") and not d.stripped:

@@ -25,9 +25,9 @@ namespace UnityCICD.Editor
         - 鍵は PackageCache の中の名前の一覧。ツールは今の一覧と同じときだけ使う(違えば今までどおり .meta を読む)
         - 読めないフォルダ・.meta があったときは書かない(欠けた表を、パッケージが変わるまで使わせない)
 
-        CICDSetup が tools/ をコピーした後に、Begin から始める(delayCall を待たない。Unity が裏にあると delayCall が呼ばれないため)。
-        重いところ(git・フォルダを辿る・.meta を読む・書き出す)は別のスレッドで、AssetDatabase に聞くのはメインのスレッドで 1 フレームに少しずつ
-        (Unity が裏にある間は進まない。前に出せば続きが動く)。
+        CICDSetup が tools/ をコピーした後に、Begin から始める(delayCall を待たない。Unity が裏にある(アクティブでない)間は、delayCall は前に出すまで呼ばれないため)。
+        重いところ(git・フォルダを辿る・.meta を読む・書き出す)は別のスレッドで、AssetDatabase に聞くのはメインのスレッドで EditorApplication.update ごとに少しずつ
+        (update は Unity が裏にあっても 1 秒に 10 回ほど呼ばれるので、裏のままでも進む)。
         今ある表の鍵が同じなら、フォルダを辿らずに終わる(メインのスレッドは使わない)。batchmode(CI など)では何もしない。
     */
     static class UnityYamlDiffPackageTable

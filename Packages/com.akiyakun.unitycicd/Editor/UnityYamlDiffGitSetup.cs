@@ -57,7 +57,7 @@ namespace UnityCICD.Editor
             EditorApplication.update += WaitFinished;
         }
 
-        // SessionState はメインのスレッドで書く(Unity が裏にあって書けないうちにリロードされたら、もう一度動くだけ)
+        // SessionState はメインのスレッドで書く(書く前にリロードされたら、もう一度動くだけ)
         static void WaitFinished()
         {
             if (!finished) return;

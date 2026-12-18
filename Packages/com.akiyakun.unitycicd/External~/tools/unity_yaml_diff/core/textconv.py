@@ -1,4 +1,5 @@
 """1 つのファイルを「階層パス (コンポーネント).項目 = 値」の行にして出す（git の textconv 用）。
+Animator Controller（.controller）は「Base Layer/idle (AnimatorState).項目 = 値」の形（core/animator.py）。
 
 git は 2 つの版をそれぞれこの形に直してから比べるので、Fork や git diff の差分が
 YAML の代わりに読める行で出ます。行は階層パスの順に並べるので、Unity がファイルの中の
@@ -68,6 +69,7 @@ def entries_of(idx: Index) -> list[tuple[str, str]]:
     """(どこ, 続き) の組。どこ＝「階層パス (型)」、続き＝「.項目 = 値」や「 （プレハブ …）」、物そのものは ""。"""
     lines: list[tuple[str, str]] = []
     rules = noise_rules.get(textconv=True)
+    anim = idx.anim
     for d in idx.docs.values():
         if d.stripped:
             continue
@@ -100,13 +102,14 @@ def entries_of(idx: Index) -> list[tuple[str, str]]:
         if d.type_name == "GameObject":
             lines.append((path or "?", ""))
         props: list[tuple[str, str]] = []
+        src = d.props if anim is None else anim.view(d)  # Animator Controller は名前で合わせた形（core/animator.py）
         tr = rules.for_type(typ)
         if tr is None:
-            _flatten(idx, d.props, "", props)
+            _flatten(idx, src, "", props)
         else:
             # 条件の無いルールは先頭の階層のキーを飛ばすだけ。条件のあるルールは、当たる型の物だけ 1 行ずつ調べる
             skip = tr.top_skip
-            _flatten(idx, {k: v for k, v in d.props.items() if k not in skip} if skip else d.props, "", props)
+            _flatten(idx, {k: v for k, v in src.items() if k not in skip} if skip else src, "", props)
             if tr.rest:
                 probe = noise_rules.Probe(idx, None, path or "?", fid=d.file_id)
                 kept = []

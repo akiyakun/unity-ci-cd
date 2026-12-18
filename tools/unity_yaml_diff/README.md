@@ -1,7 +1,7 @@
 # unity_yaml_diff
 
-Unity のシーン・プレハブ（.unity / .prefab）の git の差分を、人が読める形にするツールです。
-fileID を GameObject の階層パス・コンポーネント名に、guid をアセットのパスに引き直します。Unity は使いません。
+Unity のシーン・プレハブ・Animator Controller（.unity / .prefab / .controller）の git の差分を、人が読める形にするツールです。
+fileID を GameObject の階層パス・コンポーネント名（.controller はステート・遷移の名前。下の「Animator Controller」）に、guid をアセットのパスに引き直します。Unity は使いません。
 
 必要なもの: Python 3.9 以上と git（ほかのパッケージは要りません）。下の例の `python` は、Mac などで `python3` という名前のときは読み替えます。
 
@@ -68,15 +68,39 @@ diff.unityyaml.cachetextconv = true
 上の設定だけでは効きません。.gitattributes（または .git/info/attributes）に次を足します。
 
 ```
-*.unity  diff=unityyaml
-*.prefab diff=unityyaml
+*.unity      diff=unityyaml
+*.prefab     diff=unityyaml
+*.controller diff=unityyaml
 ```
+
+- `*.controller` は unity-ci-cd 1.2.9 から読めます。それより前の tools では、ステート・遷移の名前が付かず「(このファイル) (AnimatorState)」のような行になります（失敗はしません）。
 
 - 元の YAML を見たいときは `git diff --no-textconv` を使います。
 - 読めないファイルは、元の中身をそのまま出します（失敗で止まりません）。
 - 古い版を表示するときも、アセットの名前は今の作業ツリーの .meta から引きます。
 - git が作業ツリーのファイルをそのまま渡したとき（作業ツリーの側。ステージや HEAD と中身が同じときはコミットの側でも渡されることがあります）だけ、まだ git add していない .meta からも名前を探します。
 - Unity の中で移動しただけで git add していないアセットは、作業ツリーの側だけ新しい場所の名前になり、コミットの側と名前が違って、変わっていない行まで差分に出ることがあります。git add すればそろいます。
+
+## Animator Controller（.controller）
+
+.controller には GameObject の階層が無いので、物の名前を Animator ウィンドウでの呼び方で付けます（`core/animator.py`）。
+
+| 物 | 名前の例 |
+| --- | --- |
+| ステートマシン | `Base Layer`（レイヤーの名前）、サブステートマシンは `Base Layer/Event` |
+| ステート | `Base Layer/idle` |
+| 遷移 | `Base Layer/idle → walk`、`Base Layer/Any State → dead`、`Base Layer/Entry → idle`、`Base Layer/attack → Exit`。遷移先がほかのステートマシンの中なら `Base Layer/idle → Base Layer/Event/EV_01_01` |
+| BlendTree | ステートの下（`Base Layer/move/Blend Tree`） |
+| StateMachineBehaviour | 付け先の名前（`Base Layer/idle (MyBehaviour)`） |
+| ファイルの中の AnimationClip など | 自分の名前 |
+| コントローラー | 自分の名前（`Player_Controller (AnimatorController)`） |
+
+- 遷移には「順番」（遷移元の一覧の何番目か。Unity はこの順に調べます）と「条件」（`条件[0] = alert If`、`条件[1] = speed Greater 0.5`）を出します。遷移先を変えると、一覧では「遷移先」の変更として出ます。
+- コントローラーのパラメーターとレイヤーは名前ごとに出します（`パラメーター[alert] = Trigger`、`パラメーター[speed] = Float 0`、`レイヤー[Base Layer].m_DefaultWeight = 0`）。
+- ステートの一覧（`m_ChildStates`）の並び順と、ファイルの中の物の並び順は見ません（並べ替えだけなら差分は出ません）。
+- Animator ウィンドウでの位置（`m_ChildStates`・`m_ChildStateMachines`・`m_AnyStatePosition`・`m_EntryPosition`・`m_ExitPosition`・`m_ParentStateMachinePosition`・ステートの `m_Position`）は、標準のルール `animator-layout` で件数だけにします。
+- 同じ名前の物が複数あるときは `#1` `#2` を付けます。遷移（同じ遷移元・遷移先が 2 本以上）は遷移元の一覧の順、ほか（同じ名前のクリップなど）は fileID の順です。
+- どこからも引かれていない遷移（Unity が消し忘れたもの）は `? → idle` のように出ます。
 
 ## インスペクターでの名前（[…]）
 
@@ -121,6 +145,7 @@ textconv では、当たった行を出しません（件数も出ません）�
 | --- | --- |
 | `auto-local-aabb` / `auto-sprite-tiling` / `auto-shape-texture` | `m_LocalAABB`・`m_SpriteTilingProperty`・`m_ShapeTexture`（形やスプライトから計算される） |
 | `runtime-mesh` | MeshFilter のメッシュが「なし」とプレハブの値の間で変わっただけで、同じ GameObject に Spine（SkeletonAnimation など）か 3D の TextMeshPro があるとき |
+| `animator-layout` | Animator Controller のステート・ステートマシンの、Animator ウィンドウでの位置（上の「Animator Controller」） |
 | `editor-class-identifier` | `m_EditorClassIdentifier`（スクリプトの名前・場所を変えると Unity が書き直す） |
 
 ### 書き方
@@ -197,6 +222,6 @@ Spine を継承した自分たちのクラスを `runtime-mesh` に足すとき�
 ## ファイルの構成
 
 - `unity_yaml_diff.py` 入口
-- `core/` 中身（git・guid・YAML の読み込み・索引・値・差分・プレハブの上書き・出力・textconv・インスペクターでの名前・自動で変わる項目のルール）
+- `core/` 中身（git・guid・YAML の読み込み・索引・値・差分・プレハブの上書き・出力・textconv・インスペクターでの名前・自動で変わる項目のルール・Animator Controller の名前）
 - `inspector_names.json` インスペクターでの名前の表（標準）
 - `noise_rules.json` 自動で変わる項目のルール（標準）

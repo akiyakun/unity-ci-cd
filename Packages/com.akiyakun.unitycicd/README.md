@@ -16,9 +16,13 @@ Player設定でシンボル`__USE_UNICICD_BUILDMENU__`を追加します。
 2. `tools/`フォルダはUnity Editor起動時に自動で上書きコピーされます(`tools/cicd/cicd_version`がパッケージのバージョンより古い場合)。プロジェクト側で変更したファイルは上書きされるので注意してください。`tools/` の方が新しいとき(古い unity-ci-cd を使っている PC)はコピーせず、警告を出します。
 3. `cicd_config.json`の`runners > unity_path`を現在使っているUnityのパスに合わせます。
 
+## 1.2.9
+* `tools/unity_yaml_diff` : Animator Controller(`.controller`)の差分を読めるようにした(一覧と textconv)。ステートは `Base Layer/idle`、遷移は `Base Layer/idle → walk` のように Animator ウィンドウでの呼び方で出し、遷移の順番と条件(`条件[0] = alert If`)、パラメーター(`パラメーター[alert] = Trigger`)を読める形にする。Animator ウィンドウでの位置は、標準のルール `animator-layout` で件数だけにする。`.unity`・`.prefab` の出力は前と同じ。プロジェクトの `.gitattributes` に `*.controller diff=unityyaml` を足すと、git diff・Fork でも読める形で出る(詳しくは `tools/unity_yaml_diff/README.md` の「Animator Controller」)
+* `UnityYamlDiffPackageTable` のコメントと 1.2.8 の説明を直した(Unity が裏にあっても `EditorApplication.update` は 1 秒に 10 回ほど呼ばれるので、表の書き出しは裏のままでも進む。前に出すまで呼ばれないのは `delayCall` だけ)
+
 ## 1.2.8
 * Unity を開いたとき・パッケージが変わったときに、`Library/PackageCache` のアセットの guid とパスの表を `.git` の中(`unity_yaml_diff_packages_unity.json`)に書き出すようにした(`Editor/UnityYamlDiffPackageTable.cs`)。guid は AssetDatabase から聞き、`Samples~` など Unity が読まないフォルダの中だけ `.meta` を読む。重いところは別のスレッドで動かし、AssetDatabase に聞くのは 1 フレームに少しずつにして、Unity の起動を止めない。今ある表の鍵(PackageCache の中の名前)が同じなら、フォルダを辿らずに終わる。読めないフォルダ・`.meta` があったときは書かない。batchmode では何もしない
-* 表の書き出しと textconv の登録(`UnityYamlDiffGitSetup`)を、`delayCall` を待たずに、`CICDSetup` が `tools/` をコピーした直後から別のスレッドで始めるようにした(1.2.7 では、Unity のウィンドウが裏にある間は `delayCall` が呼ばれず、前に出すまで登録されなかった)。表のうち AssetDatabase に聞くところだけは、Unity が裏にある間は進まない(前に出せば続きが動く)
+* 表の書き出しと textconv の登録(`UnityYamlDiffGitSetup`)を、`delayCall` を待たずに、`CICDSetup` が `tools/` をコピーした直後から別のスレッドで始めるようにした(1.2.7 では、Unity のウィンドウが裏にある間は `delayCall` が呼ばれず、前に出すまで登録されなかった)。表のうち AssetDatabase に聞くところは、メインのスレッドの `EditorApplication.update` で進める(Unity が裏にあっても 1 秒に 10 回ほど呼ばれるので、裏のままでも進む)
 * `tools/unity_yaml_diff` : Unity が書いた表が今の `Library/PackageCache` のものなら、それを使うようにした(`.meta` を読まないので、Fork などで最初に差分を出すときが速くなる)。表が無い・合わない・壊れているときは今までどおり `.meta` を読む。出力は前と同じ
 
 ## 1.2.7

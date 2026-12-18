@@ -40,6 +40,14 @@
       "note": "実行時にメッシュを作るもの（Spine・3D の TextMeshPro）。メッシュが「なし」とプレハブの値の間で変わっただけのとき。guid はパッケージが手元に無くて名前を引けないとき用"
     },
     {
+      "id": "animator-layout",
+      "action": "collapse",
+      "label": "Animator ウィンドウでの位置",
+      "component": ["AnimatorStateMachine", "AnimatorState"],
+      "property": ["m_ChildStates", "m_ChildStateMachines", "m_AnyStatePosition", "m_EntryPosition", "m_ExitPosition", "m_ParentStateMachinePosition", "m_Position"],
+      "note": "Animator Controller のステート・ステートマシンの、Animator ウィンドウでの位置。ウィンドウで動かしただけで変わる（m_ChildStates・m_ChildStateMachines は、中のステート・ステートマシンごとの位置だけにしてある）"
+    },
+    {
       "id": "editor-class-identifier",
       "action": "collapse",
       "label": "m_EditorClassIdentifier",

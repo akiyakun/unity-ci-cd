@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 
-TARGET_EXTS = (".unity", ".prefab")
+TARGET_EXTS = (".unity", ".prefab", ".controller")
 HEADER_RE = re.compile(r"^--- !u!(\d+) &(-?\d+)( stripped)?[ \t]*\r?$", re.M)  # \r? は改行が CRLF のファイルのため
 MASK63 = 0x7FFFFFFFFFFFFFFF
 FLOAT_EPS = 1e-5

@@ -62,7 +62,7 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace", newline="\n" if any(x.startswith("--textconv") for x in sys.argv[1:]) else None)
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    ap = argparse.ArgumentParser(description="Unity のシーン・プレハブの差分を一覧にする")
+    ap = argparse.ArgumentParser(description="Unity のシーン・プレハブ・Animator Controller の差分を一覧にする")
     ap.add_argument("revs", nargs="*", help="比べる版（A..B、A B、A だけなら A と作業ツリー）")
     ap.add_argument("--cached", action="store_true", help="HEAD とステージを比べる")
     ap.add_argument("--json", action="store_true", help="JSON で出す")
@@ -167,9 +167,9 @@ def _list(ns, a: str | None, b: str | None, paths: list[str]) -> int:
         }, ensure_ascii=False, indent=2))
         return 0
     if not results and not renames and not deleted:
-        print("シーン・プレハブの変更はありません。")
+        print("シーン・プレハブ・Animator Controller の変更はありません。")
         return 0
-    sib_note = False
+    sib_note = anim_note = False
     for r in results:
         head = short_asset(r.path)
         if r.note:
@@ -179,7 +179,10 @@ def _list(ns, a: str | None, b: str | None, paths: list[str]) -> int:
             print("  （中身の変更なし。並び順・小数の誤差など）")
         for c in r.changes:
             t = c.text()
-            sib_note = sib_note or bool(SIB_RE.search(t))
+            if r.path.endswith(".controller"):
+                anim_note = anim_note or bool(SIB_RE.search(t))
+            else:
+                sib_note = sib_note or bool(SIB_RE.search(t))
             print(t)
         if r.auto:
             n = sum(r.auto.values())
@@ -188,6 +191,9 @@ def _list(ns, a: str | None, b: str | None, paths: list[str]) -> int:
         print()
     if sib_note:
         print("※ 名前の後ろの #1, #2 … は、同じ親の下に同じ名前が複数あるときの、ヒエラルキーの上からの順番です。")
+        print()
+    if anim_note:
+        print("※ Animator Controller の名前の後ろの #1, #2 … は、同じ名前の物が複数あるときの番号です（遷移は遷移元の一覧の順、クリップなどは fileID の順）。")
         print()
     if deleted:
         print(f"削除されたファイル: {len(deleted)} 件")

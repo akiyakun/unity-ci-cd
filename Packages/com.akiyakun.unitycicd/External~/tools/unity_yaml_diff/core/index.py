@@ -5,6 +5,7 @@ import os
 
 from .settings import MASK63, NONE_REF
 from .git_repo import Git, short_asset
+from .animator import AnimatorNames, is_animator
 from .guids import GuidMap
 from .inspector_names import note_script
 from .parse_cache import parse_cached
@@ -12,7 +13,7 @@ from .yaml_reader import Doc, parse_unity_yaml, ref_of
 
 
 class Index:
-    """1 つのシーン・プレハブ。fileID から階層パス・型名を引く。"""
+    """1 つのシーン・プレハブ・Animator Controller。fileID から階層パス・型名を引く。"""
 
     def __init__(self, ctx: "Context", rev, path: str, text: str, depth: int = 0):
         self.ctx = ctx
@@ -27,6 +28,14 @@ class Index:
         self._sib: dict | None = None
         self._by_go: dict[int, list[int]] | None = None
         self._comps: dict[int, list] = {}
+        self._anim: AnimatorNames | None | bool = False
+
+    @property
+    def anim(self) -> AnimatorNames | None:
+        """Animator Controller のファイルなら、物の名前（AnimatorNames）。シーン・プレハブなら None。"""
+        if self._anim is False:
+            self._anim = AnimatorNames(self.docs) if is_animator(self.docs) else None
+        return self._anim  # type: ignore[return-value]
 
     def doc(self, fid: int) -> Doc | None:
         return self.docs.get(fid)
@@ -274,6 +283,8 @@ class Index:
             res = (self.transform_path(t) if t is not None else str(d.props.get("m_Name", "?")), "GameObject")
         elif d.type_name in ("Transform", "RectTransform"):
             res = (self.transform_path(fid), d.type_name)
+        elif self.anim is not None and fid in self.anim.names:
+            res = (self.anim.names[fid], self.type_label(fid))
         else:
             go = self.go_of(fid)
             gd = self.doc(go) if go is not None else None
