@@ -5,7 +5,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from .settings import SAME_GROUP
+from .settings import NO_ITEM, SAME_GROUP
 from .yaml_reader import ref_of, to_int
 from .index import Index, join_where
 from .animator import DEST_KEYS, TRANSITIONS
@@ -55,7 +55,7 @@ def finish(fr: FileResult) -> None:
             rest.append(c)
     # 要素を足した行があるときは、増えただけの「要素数」の行を出さない
     grown = {(c.where, c.detail[: c.detail.rindex("[")]) for c in rest
-             if c.kind == "added" and re.search(r"\[[^\]=]*\]$", c.detail)}  # [3] と、list_names で名前を付けた要素（[rid=12] は入れない）
+             if c.kind == "added" and re.search(r"\[\d+\]$", c.detail)}
     rest = [c for c in rest if not (c.kind == "changed" and c.detail.endswith(SIZE_SUFFIX)
                                     and (c.where, c.detail[: -len(SIZE_SUFFIX)]) in grown
                                     and to_int(c.old, 0) < to_int(c.new, 0))]
@@ -221,6 +221,9 @@ def diff_indexes(old: Index, new: Index) -> list[Change]:
             if nd.type_name in TRANSITIONS and any(od.props.get(k) != nd.props.get(k) for k in DEST_KEYS):
                 a, b = {"遷移先": old.anim.dest(f), **a}, {"遷移先": new.anim.dest(f), **b}
         diff_value(old, new, a, b, "", rows, rules.for_doc(old, new, f, t, p or "?"), rules.list_keys(t))
+        if anim:  # 名前ごとにした項目（パラメーター・レイヤーなど）が片方の版に無いときは、変更でなく追加・削除にする
+            rows = [("ins", r[1], "", r[3]) if r[0] == "chg" and r[2] == NO_ITEM else
+                    ("del", r[1], r[2], "") if r[0] == "chg" and r[3] == NO_ITEM else r for r in rows]
         ch.extend(rows_to_changes(rows, where, p or ""))
         if is_go(nd) and str(od.props.get("m_Name")) != str(nd.props.get("m_Name")):
             ch.append(mk("renamed", old.resolve(f)[0] or "?", "", str(od.props.get("m_Name")), str(nd.props.get("m_Name")), p or ""))

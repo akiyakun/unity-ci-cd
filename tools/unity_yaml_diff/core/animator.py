@@ -114,7 +114,7 @@ class AnimatorNames:
 
     def _transitions(self) -> None:
         lists: list[tuple[str, str, list[int]]] = []  # (遷移元の名前, 基準のステートマシン, 遷移)
-        for d in self.docs.values():
+        for d in self._named_docs():
             if d.type_name == "AnimatorState" and d.file_id in self.names:
                 lists.append((self.names[d.file_id], self._machine_of.get(d.file_id, ""), _refs(d.props.get("m_Transitions"))))
             elif d.type_name == "AnimatorStateMachine" and d.file_id in self.names:
@@ -126,7 +126,7 @@ class AnimatorNames:
                         src = _ref(x.get("first"))
                         lists.append((self.names.get(src, "?"), path, _refs(x.get("second"))))
         named: dict[str, list[int]] = {}
-        for src, context, fids in lists:
+        for src, context, fids in sorted(lists, key=lambda x: x[0]):
             for i, t in enumerate(fids, 1):
                 d = self._doc(t)
                 if d is None or d.type_name not in TRANSITIONS or t in self.order:
@@ -156,27 +156,32 @@ class AnimatorNames:
         return name
 
     def _motions(self) -> None:
-        used: dict[str, int] = {}
+        def trees(owner: str, fids: list[int]) -> None:
+            """owner の下の BlendTree（同じ名前が 2 つ以上なら #1 #2）と、その中の BlendTree。"""
+            same: dict[str, list[int]] = {}
+            seen: set[int] = set()
+            for f in fids:
+                d = self._doc(f)
+                if d is not None and d.type_name == "BlendTree" and f not in self.names and f not in seen:
+                    seen.add(f)
+                    same.setdefault(str(d.props.get("m_Name") or "Blend Tree"), []).append(f)
+            for base, group in same.items():
+                for i, f in enumerate(group, 1):
+                    name = f"{owner}/{base}" + (f"#{i}" if len(group) > 1 else "")
+                    if self._set(f, name):
+                        trees(name, [_ref(c.get("m_Motion")) for c in self._doc(f).props.get("m_Childs") or [] if isinstance(c, dict)])
 
-        def tree(fid: int, owner: str) -> None:
-            d = self._doc(fid)
-            if d is None or d.type_name != "BlendTree" or fid in self.names:
-                return
-            name = f"{owner}/{d.props.get('m_Name') or 'Blend Tree'}"
-            used[name] = used.get(name, 0) + 1
-            if used[name] > 1:  # 同じ所に同じ名前の BlendTree（2 つ目から番号）
-                name += f"#{used[name]}"
-            self._set(fid, name)
-            for c in d.props.get("m_Childs") or []:
-                if isinstance(c, dict):
-                    tree(_ref(c.get("m_Motion")), name)
+        # 2 つのステートが同じ BlendTree を使うときは、名前の順で先のステートの下にする（ファイルの中の並びで変わらないように）
+        for d in self._named_docs():
+            if d.type_name == "AnimatorState":
+                trees(self.names[d.file_id], [_ref(d.props.get("m_Motion"))])
 
-        for d in list(self.docs.values()):
-            if d.type_name == "AnimatorState" and d.file_id in self.names:
-                tree(_ref(d.props.get("m_Motion")), self.names[d.file_id])
+    def _named_docs(self) -> list:
+        """名前の付いた物を、名前の順に（同じ名前なら fileID の順）。"""
+        return sorted((d for d in self.docs.values() if d.file_id in self.names), key=lambda d: (self.names[d.file_id], d.file_id))
 
     def _behaviours(self) -> None:
-        for d in list(self.docs.values()):
+        for d in self._named_docs():
             if d.type_name not in ("AnimatorState", "AnimatorStateMachine") or d.file_id not in self.names:
                 continue
             # 型名（スクリプトの名前）は Index が名前の後ろに付けるので、同じ所に同じスクリプトが 2 つ以上あるときだけ番号を付ける
@@ -212,8 +217,10 @@ class AnimatorNames:
             if d.file_id in self.order:
                 out["順番"] = str(self.order[d.file_id])
             out["条件"] = [condition(c) for c in p.get("m_Conditions") or [] if isinstance(c, dict)]
+            if str(p.get("m_Name") or ""):  # 遷移の名前は行の名前に入っていないので項目にする（m_Name は行にしない決まりのため）
+                out["名前"] = str(p.get("m_Name"))
             for k, v in p.items():
-                if k != "m_Conditions" and k not in DEST_KEYS:
+                if k not in ("m_Conditions", "m_Name") and k not in DEST_KEYS:
                     out[k] = v
             return out
         if t == "AnimatorState":
@@ -241,13 +248,14 @@ class AnimatorNames:
             out = {}
             for k, v in p.items():
                 if k == "m_AnimatorParameters":
-                    for x in v or []:
-                        if isinstance(x, dict):
-                            out[f"パラメーター[{x.get('m_Name')}]"] = parameter(x)
+                    items = [x for x in v or [] if isinstance(x, dict)]
+                    for name, x in zip(_unique([str(x.get("m_Name")) for x in items]), items):
+                        out[f"パラメーター[{name}]"] = parameter(x)
                 elif k == "m_AnimatorLayers":
-                    for x in v or []:
-                        if isinstance(x, dict):
-                            out[f"レイヤー[{x.get('m_Name')}]"] = {kk: vv for kk, vv in x.items() if kk not in ("m_Name", "m_Controller")}
+                    # レイヤーは並び順に意味がある（下のレイヤーが上書きする・スクリプトは番号で指す）ので「順番」も出す
+                    items = [x for x in v or [] if isinstance(x, dict)]
+                    for i, (name, x) in enumerate(zip(_unique([str(x.get("m_Name")) for x in items]), items), 1):
+                        out[f"レイヤー[{name}]"] = {"順番": str(i), **{kk: vv for kk, vv in x.items() if kk not in ("m_Name", "m_Controller")}}
                 else:
                     out[k] = v
             return out
@@ -272,6 +280,21 @@ class AnimatorNames:
                 parts.append(f"Exit Time {_num(d.props.get('m_ExitTime'))}")
             return f"（{' / '.join(parts)}）"
         return ""
+
+
+def _unique(names: list[str]) -> list[str]:
+    """同じ名前が 2 つ以上あれば #1 #2 を付ける（ふつうは Unity が重ならないようにしている）。"""
+    count: dict[str, int] = {}
+    for n in names:
+        count[n] = count.get(n, 0) + 1
+    seen: dict[str, int] = {}
+    res = []
+    for n in names:
+        if count[n] > 1:
+            seen[n] = seen.get(n, 0) + 1
+            n = f"{n}#{seen[n]}"
+        res.append(n)
+    return res
 
 
 def condition(c: dict) -> str:

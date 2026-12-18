@@ -16,6 +16,15 @@ from . import noise_rules
 
 
 def changed_files(git: Git, a: str | None, b: str | None, cached: bool, paths: list[str]) -> list[tuple[str, int, str, str]]:
+    if paths:
+        return _changed_files(git, a, b, cached, paths)
+    # 名前の変更（-M）の組み方は、git に渡す対象で変わることがあるので、.unity・.prefab は今までと同じ対象で 1 回、
+    # .controller は別に 1 回聞く（拡張子をまたいだ名前の変更は無い）
+    return (_changed_files(git, a, b, cached, ["*.unity", "*.prefab"])
+            + _changed_files(git, a, b, cached, [f"*{e}" for e in TARGET_EXTS if e not in (".unity", ".prefab")]))
+
+
+def _changed_files(git: Git, a: str | None, b: str | None, cached: bool, paths: list[str]) -> list[tuple[str, int, str, str]]:
     args = ["diff", "--name-status", "-M", "-z"]
     if cached:
         args.append("--cached")
@@ -25,7 +34,7 @@ def changed_files(git: Git, a: str | None, b: str | None, cached: bool, paths: l
     if b:
         args.append(b)
     args.append("--")
-    args += paths if paths else [f"*{e}" for e in TARGET_EXTS]
+    args += paths
     out = git.run(*args).decode("utf-8", "replace").split("\0")
     res = []
     i = 0

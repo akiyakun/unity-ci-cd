@@ -89,17 +89,19 @@ diff.unityyaml.cachetextconv = true
 | --- | --- |
 | ステートマシン | `Base Layer`（レイヤーの名前）、サブステートマシンは `Base Layer/Event` |
 | ステート | `Base Layer/idle` |
-| 遷移 | `Base Layer/idle → walk`、`Base Layer/Any State → dead`、`Base Layer/Entry → idle`、`Base Layer/attack → Exit`。遷移先がほかのステートマシンの中なら `Base Layer/idle → Base Layer/Event/EV_01_01` |
+| 遷移 | `Base Layer/idle → walk`、`Base Layer/Any State → dead`、`Base Layer/Entry → idle`、`Base Layer/attack → Exit`。遷移先は遷移元と同じステートマシンからの名前（`Base Layer/idle → Event/EV_01_01`）。外のステートマシンの物なら全部の名前（`Base Layer/Event/EV_01_01 → Base Layer/idle`） |
 | BlendTree | ステートの下（`Base Layer/move/Blend Tree`） |
 | StateMachineBehaviour | 付け先の名前（`Base Layer/idle (MyBehaviour)`） |
 | ファイルの中の AnimationClip など | 自分の名前 |
 | コントローラー | 自分の名前（`Player_Controller (AnimatorController)`） |
 
 - 遷移には「順番」（遷移元の一覧の何番目か。Unity はこの順に調べます）と「条件」（`条件[0] = alert If`、`条件[1] = speed Greater 0.5`）を出します。遷移先を変えると、一覧では「遷移先」の変更として出ます。
-- コントローラーのパラメーターとレイヤーは名前ごとに出します（`パラメーター[alert] = Trigger`、`パラメーター[speed] = Float 0`、`レイヤー[Base Layer].m_DefaultWeight = 0`）。
+- コントローラーのパラメーターとレイヤーは名前ごとに出します（`パラメーター[alert] = Trigger`、`パラメーター[speed] = Float 0`、`レイヤー[Base Layer].m_DefaultWeight = 0`）。レイヤーは並び順に意味があるので「順番」も出します（`レイヤー[Base Layer].順番 = 1`）。一覧では、パラメーター・レイヤーを足す・消すと「追加」「削除」で出ます。
+- 遷移に名前（`m_Name`）を付けているときは「名前」も出します。
 - ステートの一覧（`m_ChildStates`）の並び順と、ファイルの中の物の並び順は見ません（並べ替えだけなら差分は出ません）。
 - Animator ウィンドウでの位置（`m_ChildStates`・`m_ChildStateMachines`・`m_AnyStatePosition`・`m_EntryPosition`・`m_ExitPosition`・`m_ParentStateMachinePosition`・ステートの `m_Position`）は、標準のルール `animator-layout` で件数だけにします。
-- 同じ名前の物が複数あるときは `#1` `#2` を付けます。遷移（同じ遷移元・遷移先が 2 本以上）は遷移元の一覧の順、ほか（同じ名前のクリップなど）は fileID の順です。
+- 同じ名前の物が複数あるときは `#1` `#2` を付けます。遷移（同じ遷移元・遷移先が 2 本以上）は遷移元の一覧の順、BlendTree は親の一覧の順、ほか（同じ名前のクリップなど）は fileID の順です。
+- 「順番」は遷移元の一覧の何番目かなので、前に 1 本足す・消すと、後ろの遷移の「順番」も変わったと出ます（Unity が調べる順が変わったことを表します）。
 - どこからも引かれていない遷移（Unity が消し忘れたもの）は `? → idle` のように出ます。
 
 ## インスペクターでの名前（[…]）

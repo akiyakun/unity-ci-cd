@@ -223,7 +223,7 @@ class ListKeys:
 
 def element_names(items: list, key: str) -> list[str] | None:
     """配列の要素の名前（要素の中の項目 key の値。同じ名前が 2 つ以上なら #1 #2）。
-    名前を付けられない要素（{…} でない・key が無い・値が空や {…}・項目のパスに使う [ ] . = を含む）が 1 つでもあるか、
+    名前を付けられない要素（{…} でない・key が無い・値が空や {…}・項目のパスに使う [ ] . = や改行などを含む）が 1 つでもあるか、
     番号を付けても名前が重なる（a・a・a#1）ときは None（今までどおり番号で出す）。"""
     names = []
     for x in items:
@@ -231,7 +231,7 @@ def element_names(items: list, key: str) -> list[str] | None:
         if v is None or isinstance(v, (dict, list)):
             return None
         n = str(v)
-        if n == "" or any(c in n for c in "[].="):
+        if n == "" or any(c in "[].=" or c < " " for c in n):
             return None
         names.append(n)
     count: dict[str, int] = {}
@@ -395,6 +395,8 @@ def _check_list_name(raw) -> str:
             return f"{k} は文字列か、文字列の配列"
     if not (isinstance(raw.get("key"), str) and raw["key"]):
         return "key（名前に使う、要素の中の項目）が無い"
+    if "." in raw["key"] or "[" in raw["key"]:
+        return "key は要素のすぐ下の項目の名前だけ（. や [ ] は書けない）"
     return ""
 
 
