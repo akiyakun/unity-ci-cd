@@ -40,7 +40,7 @@ diff.unityyaml.cachetextconv = true
 
 - Python はフルパスで書きます（Fork などのアプリから git を動かしたときに、PATH の違いで別の Python や Microsoft Store の仮の python が動かないように）。
   Windows は `py -3`、無ければ `python`、Mac は `python3` を実際に動かして、Python 3.9 以上で、Microsoft Store の仮の python（`WindowsApps` の中）でないものを使います。
-  見つからないときは設定を入れず、Console に警告を 1 行出します（textconv が動かないと Fork が固まって見えるため）。
+  見つからないときは設定を入れず、Console に警告を 1 行出します（textconv が動かないと Fork が固まって見えるため）。前に自動で入れた設定の Python が無くなっていたときは、その設定を外します。
 - git は textconv をリポジトリのいちばん上のフォルダから動かすので、ツールのパスはそこからの相対です。Unity プロジェクトがリポジトリの下のフォルダ（例 `MyGame/`）にあるときは `MyGame/tools/unity_yaml_diff/unity_yaml_diff.py` になります。
 - `-B` で `__pycache__` を作りません。
 - 今の値と同じなら書きません。今の値が空か、`unity_yaml_diff.py` を含むときだけ書き換えます。自分で別の textconv を入れているときは、そのままにします。

@@ -27,7 +27,7 @@ namespace UnityCICD.Editor
         // 別のスレッドから Application を読まないよう、先に読んでおく
         static readonly RuntimePlatform Platform = Application.platform;
 
-        static string projectRoot;
+        static string startProjectRoot;
         static volatile bool finished;
 
         static UnityYamlDiffGitSetup()
@@ -35,7 +35,7 @@ namespace UnityCICD.Editor
             if (Application.isBatchMode || SessionState.GetBool(DoneKey, false)) return;
 
             // CICDSetup が tools/ をコピーした後に動かす
-            projectRoot = BuildUtility.GetRootPath();
+            startProjectRoot = BuildUtility.GetRootPath();
             EditorApplication.delayCall += Start;
         }
 
@@ -46,7 +46,7 @@ namespace UnityCICD.Editor
             {
                 try
                 {
-                    Setup(projectRoot);
+                    Setup(startProjectRoot);
                 }
                 catch (ThreadAbortException)
                 {
@@ -75,13 +75,17 @@ namespace UnityCICD.Editor
             projectRoot = Path.GetFullPath(projectRoot);
             if (!File.Exists(Path.Combine(projectRoot, ToolPath))) return;
 
-            var top = Run("git", "rev-parse --show-toplevel", projectRoot);
+            // リポジトリのいちばん上と、そこから Unity プロジェクトまでのパス(/ 区切り、最後に /。いちばん上なら空)。
+            // パスを文字列で比べないのは、シンボリックリンクなどで開いたときに、git が実体のパスを返すことがあるため
+            var top = Run("git", "rev-parse --show-toplevel --show-prefix", projectRoot);
             if (top == null || top.ExitCode != 0 || top.Output == "")
             {
-                Debug.LogWarning(LogPrefix + "git が無いか、リポジトリの外なので入れませんでした");
+                Debug.LogWarning(LogPrefix + "git が無いか、リポジトリの外なので入れませんでした" + (string.IsNullOrEmpty(top?.Error) ? "" : $": {top.Error}"));
                 return;
             }
-            string repoRoot = Path.GetFullPath(top.Output);
+            string[] topLines = top.Output.Split('\n');
+            string repoRoot = Path.GetFullPath(topLines[0].Trim());
+            string relative = topLines.Length > 1 ? topLines[1].Trim() : "";
 
             // 入れたくない PC 用のスイッチ
             if (Git(repoRoot, "config --bool unityyaml.autosetup") == "false") return;
@@ -90,17 +94,21 @@ namespace UnityCICD.Editor
             string current = Git(repoRoot, "config diff.unityyaml.textconv") ?? "";
             if (current != "" && !current.Contains("unity_yaml_diff.py")) return;
 
-            string relative = GetRelativePath(repoRoot, projectRoot);
-            if (relative == null)
-            {
-                Debug.LogWarning(LogPrefix + $"Unity プロジェクトがリポジトリの中に無いので入れませんでした({projectRoot})");
-                return;
-            }
-
-            string python = FindPython();
+            string python = FindPython(out bool storeOnly);
             if (python == null)
             {
-                Debug.LogWarning(LogPrefix + "Python 3.9 以上が見つからないので入れませんでした(Windows は py -3 か python、Mac は python3 で動くようにしてください)");
+                string reason = storeOnly
+                    ? "Microsoft Store の Python は使えません。python.org の Python 3.9 以上を入れてください"
+                    : (Platform == RuntimePlatform.WindowsEditor
+                        ? "Python 3.9 以上が見つかりません(py -3 か python で動くようにしてください)"
+                        : "Python 3.9 以上が見つかりません(python3 で動くようにしてください)");
+                // 前に入れた設定の Python が無くなっていたら、textconv が失敗して Fork が固まって見えるので外す
+                if (current != "" && PythonOf(current) is string old && !File.Exists(old))
+                {
+                    var r = Run("git", "config --local --unset diff.unityyaml.textconv", repoRoot);
+                    reason += r != null && r.ExitCode == 0 ? "。前の設定(無くなった Python)は外しました" : "。前の設定が残っています";
+                }
+                Debug.LogWarning(LogPrefix + reason);
                 return;
             }
 
@@ -117,14 +125,12 @@ namespace UnityCICD.Editor
             }
         }
 
-        // リポジトリのいちばん上から Unity プロジェクトまでのパス(/ 区切り、最後に /)。いちばん上なら空。外なら null
-        static string GetRelativePath(string repoRoot, string projectRoot)
+        // 自動で入れた形("Python のパス" …)の textconv の Python のパス。違う形なら null
+        static string PythonOf(string command)
         {
-            string a = repoRoot.Replace('\\', '/').TrimEnd('/') + "/";
-            string b = projectRoot.Replace('\\', '/').TrimEnd('/') + "/";
-            var comparison = Platform == RuntimePlatform.LinuxEditor ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-            if (!b.StartsWith(a, comparison)) return null;
-            return b.Substring(a.Length);
+            if (!command.StartsWith("\"")) return null;
+            int end = command.IndexOf('"', 1);
+            return end > 1 ? command.Substring(1, end - 1) : null;
         }
 
         // 鍵 = tools の版 - プロジェクトの表の中身の短いハッシュ(表が無ければ版だけ)。変わると git が textconv のキャッシュを作り直す
@@ -158,12 +164,13 @@ namespace UnityCICD.Editor
             }
         }
 
-        // Python 3.9 以上を実際に動かして、本当の実行ファイルのフルパス(/ 区切り)を返す。無ければ null
-        static string FindPython()
+        // Python 3.9 以上を実際に動かして、本当の実行ファイルのフルパス(/ 区切り)を返す。無ければ null(storeOnly: Microsoft Store の Python だけがあった)
+        static string FindPython(out bool storeOnly)
         {
+            storeOnly = false;
             var candidates = Platform == RuntimePlatform.WindowsEditor
                 ? new[] { ("py", "-3 "), ("python", "") }
-                : new[] { ("python3", ""), ("python", "") };
+                : new[] { ("python3", "") };
             const string script = "\"import sys;print(int(sys.version_info >= (3, 9)));print(sys.executable)\"";
             foreach (var (exe, args) in candidates)
             {
@@ -172,11 +179,17 @@ namespace UnityCICD.Editor
                 string[] lines = r.Output.Split('\n');
                 if (lines.Length < 2 || lines[0].Trim() != "1") continue;
                 string path = lines[1].Trim().Replace('\\', '/');
-                // Microsoft Store の仮の python(WindowsApps)は、git の sh から動かないことがある
-                if (path == "" || path.IndexOf("/WindowsApps/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (path == "") continue;
+                // Microsoft Store の python(WindowsApps)は、git の sh から動かないことがある
+                if (path.IndexOf("/WindowsApps/", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    storeOnly = true;
+                    continue;
+                }
                 // sh の "…" の中で意味を持つ文字があるパスは使わない
                 if (path.IndexOfAny(new[] { '"', '$', '`' }) >= 0) continue;
                 if (!File.Exists(path)) continue;
+                storeOnly = false;
                 return path;
             }
             return null;
