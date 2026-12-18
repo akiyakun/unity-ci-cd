@@ -32,7 +32,7 @@ class Index:
     def source_index(self, guid: str | None) -> "Index | None":
         if not guid or self.depth > 6:
             return None
-        p = self.ctx.guids.path(guid)
+        p = self.ctx.guids.path(guid, self.rev)  # 移動・名前の変更をまたいでも、この版でのパスで読む
         if not p or not p.endswith(".prefab"):
             return None
         return self.ctx.load(self.rev, p, self.depth + 1)

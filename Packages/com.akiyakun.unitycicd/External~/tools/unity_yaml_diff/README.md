@@ -3,7 +3,7 @@
 Unity のシーン・プレハブ（.unity / .prefab）の git の差分を、人が読める形にするツールです。
 fileID を GameObject の階層パス・コンポーネント名に、guid をアセットのパスに引き直します。Unity は使いません。
 
-必要なもの: Python 3.9 以上と git（ほかのパッケージは要りません）
+必要なもの: Python 3.9 以上と git（ほかのパッケージは要りません）。下の例の `python` は、Mac などで `python3` という名前のときは読み替えます。
 
 ## 一覧を出す
 
@@ -12,7 +12,7 @@ fileID を GameObject の階層パス・コンポーネント名に、guid を�
 ```
 python tools/unity_yaml_diff/unity_yaml_diff.py                 # HEAD と作業ツリー
 python tools/unity_yaml_diff/unity_yaml_diff.py --cached        # HEAD とステージ
-python tools/unity_yaml_diff/unity_yaml_diff.py develop..HEAD   # 2 つのコミット
+python tools/unity_yaml_diff/unity_yaml_diff.py develop..HEAD   # 2 つのコミット（git と同じく、A.. は A と HEAD、..B は HEAD と B）
 python tools/unity_yaml_diff/unity_yaml_diff.py A B -- path/to/X.unity
 python tools/unity_yaml_diff/unity_yaml_diff.py --json ...      # JSON で出す（CI 用）
 ```
@@ -20,6 +20,8 @@ python tools/unity_yaml_diff/unity_yaml_diff.py --json ...      # JSON で出す
 - 同じ変更が 3 個以上の物に並ぶときは 1 行にまとめます。
 - Unity が自動で書き直す項目（m_LocalAABB など）は、件数だけを最後に出します。
 - 名前の後ろの `#1` `#2` は、同じ親の下に同じ名前が複数あるときの、ヒエラルキーの上からの順番です。
+- `A...B`（3 つの点）は使えません。
+- MeshFilter のメッシュが「なし」とプレハブの値の間で変わっただけのときは、実行時にメッシュを作るもの（Spine など）の書き換えとして、自動の項目に入れます。
 
 ## git diff・Fork の差分を読める形にする（textconv）
 
@@ -37,10 +39,11 @@ git config diff.unityyaml.cachetextconv true
   Unity プロジェクトがリポジトリの下のフォルダ（例 `MyGame/`）にあるときは `python MyGame/tools/unity_yaml_diff/unity_yaml_diff.py --textconv` にします。
 - `python -B` にすると `__pycache__` を作りません。
 - `cachetextconv true` にすると、変換した結果を git が残すので、同じコミットの 2 回目からはほぼ一瞬で出ます（作業ツリーの変更は毎回変換します）。
-- ツールや名前の表（`inspector_names.json`・`unity_yaml_diff_names.json`）を新しくしたら、`git update-ref -d refs/notes/textconv/unityyaml` で残っている古い結果を消します。
-- `.meta` の guid の表は `.git` の中（`unity_yaml_diff_guids/` に版ごとに 1 ファイル、新しい 6 件）に残して使い回します。
-- 元のプレハブを読んだ結果も `.git` の中（`unity_yaml_diff_prefabs/`、中身ごとに 1 ファイル、全体で 200 MB まで。古いものから消す）に残します。鍵はプレハブの中身なので、プレハブを直せば読み直します。
-- どちらも消して構いません。次に作り直します。
+- git が残すのは「そのコミットのファイルを変換した結果」です。ツールや名前の表（`inspector_names.json`・`unity_yaml_diff_names.json`）を新しくしたときや、元のプレハブ・スクリプト・アセットの名前や場所が変わった後に、前のコミットの名前が古いままに見えたら、`git update-ref -d refs/notes/textconv/unityyaml` で残っている結果を消します。
+- ツールも `.git` の中に次のキャッシュを残して使い回します。どれも消して構いません（次に作り直します）。
+  - `unity_yaml_diff_guids/` : `.meta` の guid の表。版ごとに 1 ファイル、新しい 6 件
+  - `unity_yaml_diff_prefabs/` : 元のプレハブを読んだ結果。中身ごとに 1 ファイル、全体で 200 MB まで（古いものから消す）。鍵はプレハブの中身なので、プレハブを直せば読み直します
+  - `unity_yaml_diff_packages.json` : git で管理していないパッケージ（`Library/PackageCache`）の guid の表。パッケージの版が変わったら作り直します
 
 .gitattributes（または .git/info/attributes）に次を足します。
 

@@ -79,36 +79,43 @@ def _fold(parts: list[str], double: bool) -> str:
     return res
 
 
+def _closing_quote(s: str, q: str) -> int:
+    """1 行の中の閉じる引用符の位置。無ければ -1（'' と \\x は閉じる引用符ではない）。"""
+    j = 0
+    if q == "'":
+        while True:
+            j = s.find("'", j)
+            if j < 0:
+                return -1
+            if j + 1 < len(s) and s[j + 1] == "'":
+                j += 2
+                continue
+            return j
+    while j < len(s):
+        c = s[j]
+        if c == "\\":
+            j += 2  # 行末の \\ は改行ごと飛ばすので、次の行は先頭から見る
+            continue
+        if c == '"':
+            return j
+        j += 1
+    return -1
+
+
 def _read_quoted(lines: _Lines, first: str) -> str:
-    """first は引用符で始まる。閉じるまで次の行も読む。"""
+    """first は引用符で始まる。閉じるまで次の行も読む（新しく足した行だけを見る。長い文字列でも遅くならないように）。"""
     q = first[0]
     parts = [first[1:]]
     while True:
-        cur = "\n".join(parts)
-        if q == "'":
-            j = 0
-            body = cur
-            while True:
-                j = body.find("'", j)
-                if j < 0:
-                    break
-                if j + 1 < len(body) and body[j + 1] == "'":
-                    j += 2
-                    continue
-                return _fold(body[:j].split("\n"), False).replace("''", "'")
-        else:
-            j = 0
-            body = cur
-            while j < len(body):
-                if body[j] == "\\":
-                    j += 2
-                    continue
-                if body[j] == '"':
-                    return _unescape_double(_fold(body[:j].split("\n"), True))
-                j += 1
+        j = _closing_quote(parts[-1], q)
+        if j >= 0:
+            parts[-1] = parts[-1][:j]
+            if q == "'":
+                return _fold(parts, False).replace("''", "'")
+            return _unescape_double(_fold(parts, True))
         lines.i += 1
         if lines.i >= len(lines.items):
-            return cur
+            return "\n".join(parts)
         parts.append(lines.items[lines.i][1] if lines.items[lines.i][1] else "")
 
 

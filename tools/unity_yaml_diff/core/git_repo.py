@@ -22,6 +22,11 @@ class Git:
             raise RuntimeError(f"git {' '.join(args)} が失敗しました: {p.stderr.decode('utf-8', 'replace')}")
         return p.stdout
 
+    def run_code(self, *args: str) -> tuple[int, bytes]:
+        """(終了コード, 出力)。失敗しても例外にしない。"""
+        p = subprocess.run(["git", *args], cwd=self.root, capture_output=True)
+        return p.returncode, p.stdout
+
     def git_dir(self) -> str | None:
         """.git の場所（ワークツリーなら、そのワークツリーの分）。分からなければ None。"""
         if self._git_dir is None:

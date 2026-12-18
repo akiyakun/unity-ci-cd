@@ -136,7 +136,8 @@ def _natural(s: str) -> str:
 
 def textconv(path: str) -> int:
     with open(path, "rb") as f:
-        text = f.read().decode("utf-8", "replace")
+        raw = f.read()
+    text = raw.decode("utf-8", "replace")
     try:
         root = git_root()
     except SystemExit:  # git の外でも、名前を引けないだけで動かす
@@ -145,8 +146,9 @@ def textconv(path: str) -> int:
     ctx = Context(Git(root), [None])
     # Fork・git は版ごとに名前の違う一時ファイルを渡すので、ファイル名は名前に使わない
     idx = Index(ctx, None, "(このファイル)", text)
-    if not idx.docs:  # Unity の YAML でなければそのまま出す
-        print(text, end="")
+    if not idx.docs:  # Unity の YAML でなければ、元のバイトのまま出す
+        sys.stdout.flush()
+        sys.stdout.buffer.write(raw)
         return 0
     lines = lines_of(idx)
     if lines:  # 1 行ずつ print すると遅いので、まとめて書く

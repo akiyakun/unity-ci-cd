@@ -53,6 +53,8 @@ def _load(path: str, into: dict) -> None:
             data = json.load(f)
     except (OSError, ValueError):
         return
+    if not isinstance(data, dict):
+        return
     for typ, m in data.items():
         if isinstance(m, dict):
             into.setdefault(typ, {}).update({k: v for k, v in m.items() if isinstance(v, str)})

@@ -18,6 +18,7 @@ def changed_files(git: Git, a: str | None, b: str | None, cached: bool, paths: l
     args = ["diff", "--name-status", "-M", "-z"]
     if cached:
         args.append("--cached")
+    args.append("--end-of-options")  # - で始まる版を git のオプションとして読まない
     if a:
         args.append(a)
     if b:
@@ -40,7 +41,8 @@ def changed_files(git: Git, a: str | None, b: str | None, cached: bool, paths: l
 
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        # textconv は Windows でも改行を \n のまま出す（\r\n だと git diff の行末に ^M が出て、Mac と結果も変わる）
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace", newline="\n" if any(x.startswith("--textconv") for x in sys.argv[1:]) else None)
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description="Unity のシーン・プレハブの差分を一覧にする")
@@ -60,19 +62,35 @@ def main() -> int:
 
         try:
             return textconv(ns.textconv)
-        except BaseException as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
             print(f"（unity_yaml_diff で読めなかったので元の中身を出します: {e!r}）")
-            with open(ns.textconv, "rb") as f:
-                sys.stdout.write(f.read().decode("utf-8", "replace"))
+            try:
+                with open(ns.textconv, "rb") as f:
+                    raw = f.read()
+                sys.stdout.flush()
+                sys.stdout.buffer.write(raw)
+            except OSError:
+                pass
             return 0
 
     revs = list(ns.revs)
+    if len(revs) == 1 and "..." in revs[0]:
+        ap.error("A...B は使えません。A..B（A と B を比べる）で指定してください")
     if len(revs) == 1 and ".." in revs[0]:
-        revs = revs[0].split("..", 1)
+        # git と同じく、空の側は HEAD（A.. は A と HEAD、..B は HEAD と B）
+        revs = [r or "HEAD" for r in revs[0].split("..", 1)]
     if len(revs) > 2:
         ap.error("版は 2 つまでです")
     a = revs[0] if revs else None
     b = revs[1] if len(revs) > 1 else None
+    try:
+        return _list(ns, a, b, paths)
+    except RuntimeError as e:  # git が失敗したとき（無い版など）は、トレースバックでなく 1 行で伝える
+        print(f"エラー: {str(e).strip()}", file=sys.stderr)
+        return 1
+
+
+def _list(ns, a: str | None, b: str | None, paths: list[str]) -> int:
 
     root = git_root()
     set_root(root)

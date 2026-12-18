@@ -18,7 +18,6 @@ Player設定でシンボル`__USE_UNICICD_BUILDMENU__`を追加します。
 
 ## 1.2.4
 * `tools/unity_yaml_diff` を追加した。Unity のシーン・プレハブ(.unity / .prefab)の git の差分を、階層パス・コンポーネント・値の変化の一覧にして出す Python のツール(標準ライブラリだけ、Python 3.9 以上)。git・Fork の差分の表示に使う `--textconv` もある。使い方は `tools/unity_yaml_diff/README.md`
-  * 前は afl(`cyou.sumomo.afl`)の `External~/tools` に入れる予定だったものを、こちらに移した
 
 ## 1.2.3
 * `run_tests.py` : Unity の起動に制限時間を付けた(`--importTimeout` 既定30分、`--testTimeout` 既定20分、0で無制限)。過ぎたら Unity を子プロセスごと終了させ、終了コード`124`で終わる。CI のジョブのタイムアウトで打ち切られると Unity が残り、次のジョブが起動直後に失敗するため

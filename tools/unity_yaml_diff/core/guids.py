@@ -1,16 +1,20 @@
 """guid → アセットのパス（.meta）、パッケージのキャッシュ。"""
 from __future__ import annotations
 
-import json
 import os
 import re
 
+from .cache_files import cache_files, read_json, remove_quietly, touch, write_json
 from .git_repo import Git
 
 
 GUID_CACHE_DIR = "unity_yaml_diff_guids"  # <git-dir> の下。鍵ごとに 1 ファイル
-GUID_CACHE_OLD = "unity_yaml_diff_guids.json"  # 前の形（1 ファイル）
 GUID_CACHE_KEEP = 6  # 残すファイルの数（更新時刻の新しい順）
+GUID_CACHE_VERSION = "2"  # 引き方や残す形を変えたら上げる（古い結果を使わないように、鍵に入れる）
+PKG_CACHE = "unity_yaml_diff_packages.json"
+# 利用者の git の設定（grep.lineNumber など）で出力の形が変わらないように、毎回決めて渡す
+GREP_CONFIG = ("-c", "core.quotePath=false", "-c", "grep.lineNumber=false", "-c", "grep.column=false",
+               "-c", "grep.patternType=basic", "-c", "grep.fullName=false", "-c", "grep.fallbackToNoIndex=false")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -37,23 +41,13 @@ class GuidMap:
                 st = os.stat(os.path.join(d, "index")) if d else None
             except OSError:
                 return None
-            return f"{'wt' if rev is None else 'idx'}:{st.st_mtime_ns}:{st.st_size}" if st else None
-        if HEX40.match(rev):
-            return f"rev:{rev}"
-        h = self.git.commit_hash(rev)  # cat-file の 1 本を使い回す（git rev-parse を起動しない）
-        return f"rev:{h}" if h and HEX40.match(h) else None
+            return f"v{GUID_CACHE_VERSION}:{'wt' if rev is None else 'idx'}:{st.st_mtime_ns}:{st.st_size}" if st else None
+        h = rev if HEX40.match(rev) else self.git.commit_hash(rev)  # cat-file の 1 本を使い回す（git rev-parse を起動しない）
+        return f"v{GUID_CACHE_VERSION}:rev:{h}" if h and HEX40.match(h) else None
 
     def _cache_dir(self) -> str | None:
         d = self.git_dir()
-        if not d:
-            return None
-        old = os.path.join(d, GUID_CACHE_OLD)  # 前の 1 ファイルの形は使わないので消す
-        if os.path.exists(old):
-            try:
-                os.remove(old)
-            except OSError:
-                pass
-        return os.path.join(d, GUID_CACHE_DIR)
+        return os.path.join(d, GUID_CACHE_DIR) if d else None
 
     def _grep_cached(self, rev) -> dict[str, tuple]:
         """結果を鍵ごとに 1 ファイル（<git-dir>/unity_yaml_diff_guids/<鍵>.json）に残す。新しい順に GUID_CACHE_KEEP 件。"""
@@ -62,63 +56,41 @@ class GuidMap:
         if not key or not cdir:
             return self._grep(rev)
         path = os.path.join(cdir, re.sub(r"[^0-9A-Za-z_.-]", "_", key) + ".json")
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, dict) and data.get("key") == key and isinstance(data.get("map"), dict):
-                try:
-                    os.utime(path)  # 使ったものを新しい扱いにする
-                except OSError:
-                    pass
-                return {g: (p, rev) for g, p in data["map"].items() if isinstance(p, str)}
-        except (OSError, ValueError):
-            pass  # 無い・壊れている → 作り直す
-        m = self._grep(rev)
-        tmp = None
-        try:
-            import tempfile  # 残すときだけ使う（読み込みに時間がかかるので、ここで読む）
-
-            data = json.dumps({"key": key, "map": {g: v[0] for g, v in m.items()}}, ensure_ascii=False)
-            os.makedirs(cdir, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(prefix=".tmp.", suffix=".json", dir=cdir)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(data)
-            os.replace(tmp, path)  # 同時に動いても、読む側は古いか新しいかのどちらかを見る
-            tmp = None
-            files = sorted((os.path.join(cdir, n) for n in os.listdir(cdir) if n.endswith(".json") and not n.startswith(".tmp.")),
-                           key=lambda x: os.path.getmtime(x), reverse=True)
-            for old in files[GUID_CACHE_KEEP:]:
-                os.remove(old)
-        except OSError:
-            pass
-        finally:
-            if tmp:
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
+        data = read_json(path)  # 無い・壊れている → 作り直す
+        if isinstance(data, dict) and data.get("key") == key and isinstance(data.get("map"), dict):
+            touch(path)
+            return {g: (p, rev) for g, p in data["map"].items() if isinstance(p, str)}
+        m, ok = self._grep_ok(rev)
+        if ok and write_json(path, {"key": key, "map": {g: v[0] for g, v in m.items()}}):
+            files = sorted(cache_files(cdir), reverse=True)
+            for _, _, old in files[GUID_CACHE_KEEP:]:
+                remove_quietly(old)
         return m
 
     def _grep(self, rev) -> dict[str, tuple]:
-        args = ["grep", "-I", "--no-color", "-e", "^guid: "]
+        return self._grep_ok(rev)[0]
+
+    def _grep_ok(self, rev) -> tuple[dict[str, tuple], bool]:
+        """(guid → (パス, 版), うまく引けたか)。うまく引けなかった結果はキャッシュに残さない。"""
+        args = [*GREP_CONFIG, "grep", "-z", "-I", "--no-color", "-e", "^guid: "]
         if rev == ":":
             args.append("--cached")
         elif rev is not None:
             args.append(rev)
         args += ["--", "*.meta"]
-        out = self.git.run(*args, check=False).decode("utf-8", "replace")
+        code, out = self.git.run_code(*args)
         m: dict[str, tuple] = {}
         prefix = f"{rev}:" if rev not in (None, ":") else ""
-        for line in out.splitlines():
-            if prefix and line.startswith(prefix):
-                line = line[len(prefix) :]
-            k = line.rfind(":guid: ")
-            if k < 0:
+        # -z なので「パス\0guid: xxx」。パスに引用符や \ の書き換えが付かない
+        for line in out.decode("utf-8", "replace").split("\n"):
+            meta, sep, rest = line.partition("\0")
+            if not sep or not rest.startswith("guid: "):
                 continue
-            guid = line[k + 7 :].strip()
-            meta = line[:k]
-            m.setdefault(guid, (meta[: -len(".meta")], rev))
-        return m
+            if prefix and meta.startswith(prefix):
+                meta = meta[len(prefix) :]
+            if meta.endswith(".meta"):
+                m.setdefault(rest[6:].strip(), (meta[: -len(".meta")], rev))
+        return m, code in (0, 1)  # 1 は「見つからない」
 
     def _pkg_map(self) -> dict[str, tuple]:
         if self._pkg is None:
@@ -133,57 +105,53 @@ class GuidMap:
             return {}
         key = sorted(f"{c}|{d}" for c in caches for d in os.listdir(c))
         gitdir = self.git_dir()  # git を何度も起動しない
-        cache_file = os.path.join(gitdir, "unity_yaml_diff_packages.json") if gitdir else None
-        if cache_file and os.path.isfile(cache_file):
-            try:
-                with open(cache_file, encoding="utf-8") as f:
-                    data = json.load(f)
-                if data.get("key") == key:
-                    return {g: (p, None) for g, p in data["map"].items()}
-            except (OSError, ValueError, KeyError):
-                pass
+        cache_file = os.path.join(gitdir, PKG_CACHE) if gitdir else None
+        key = [f"v{GUID_CACHE_VERSION}"] + key
+        data = read_json(cache_file) if cache_file else None
+        if isinstance(data, dict) and data.get("key") == key and isinstance(data.get("map"), dict):
+            return {g: (p, None) for g, p in data["map"].items() if isinstance(p, str)}
         m = self._pkg_scan()
         if cache_file:
-            try:
-                with open(cache_file, "w", encoding="utf-8") as f:
-                    f.write(json.dumps({"key": key, "map": {g: v[0] for g, v in m.items()}}))
-            except OSError:
-                pass
+            write_json(cache_file, {"key": key, "map": {g: v[0] for g, v in m.items()}})
         return m
 
     def _pkg_scan(self) -> dict[str, tuple]:
-        if True:
-            self._pkg = {}
-            for top in os.listdir(self.git.root):
-                cache = os.path.join(self.git.root, top, "Library", "PackageCache")
-                if not os.path.isdir(cache):
-                    continue
-                for d, _, files in os.walk(cache):
-                    for fn in files:
-                        if not fn.endswith(".meta"):
-                            continue
-                        full = os.path.join(d, fn)
-                        try:
-                            with open(full, "rb") as f:
-                                head = f.read(200).decode("utf-8", "replace")
-                        except OSError:
-                            continue
-                        mm = re.search(r"^guid: ([0-9a-f]{32})", head, re.M)
-                        if mm:
-                            rel = os.path.relpath(full, self.git.root).replace(os.sep, "/")
-                            self._pkg.setdefault(mm.group(1), (rel[: -len(".meta")], None))
-        return self._pkg  # type: ignore[return-value]
+        m: dict[str, tuple] = {}
+        for top in os.listdir(self.git.root):
+            cache = os.path.join(self.git.root, top, "Library", "PackageCache")
+            if not os.path.isdir(cache):
+                continue
+            for d, _, files in os.walk(cache):
+                for fn in files:
+                    if not fn.endswith(".meta"):
+                        continue
+                    full = os.path.join(d, fn)
+                    try:
+                        with open(full, "rb") as f:
+                            head = f.read(200).decode("utf-8", "replace")
+                    except OSError:
+                        continue
+                    mm = re.search(r"^guid: ([0-9a-f]{32})", head, re.M)
+                    if mm:
+                        rel = os.path.relpath(full, self.git.root).replace(os.sep, "/")
+                        m.setdefault(mm.group(1), (rel[: -len(".meta")], None))
+        return m
 
-    def lookup(self, guid: str) -> tuple | None:
+    def lookup(self, guid: str, prefer=False) -> tuple | None:
+        """(パス, 見つかった版)。prefer に版を渡すと、その版の .meta を先に見る（無ければ新しい版から）。"""
         if self._maps is None:
             self._maps = [self._grep_cached(r) for r in self.revs]
+        if prefer is not False and prefer in self.revs:
+            r = self._maps[self.revs.index(prefer)].get(guid)
+            if r is not None:
+                return r
         for m in self._maps:
             if guid in m:
                 return m[guid]
         return self._pkg_map().get(guid)
 
-    def path(self, guid: str) -> str | None:
-        r = self.lookup(guid)
+    def path(self, guid: str, prefer=False) -> str | None:
+        r = self.lookup(guid, prefer)
         return r[0] if r else None
 
     def sub_name(self, guid: str, fid: int) -> str | None:
