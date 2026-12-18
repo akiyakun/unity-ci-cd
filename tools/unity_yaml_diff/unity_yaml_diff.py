@@ -10,6 +10,7 @@ git の 2 つの版の .unity / .prefab を比べ、fileID を GameObject の階
   python unity_yaml_diff.py develop..HEAD       # 2 つのコミット
   python unity_yaml_diff.py A B -- path/to/X.unity
   python unity_yaml_diff.py --json ...          # JSON で出す（CI 用）
+  python unity_yaml_diff.py --check-rules       # 自動で変わる項目のルールを確かめる
 
 必要なもの: Python 3.9 以上（ほかのパッケージは要りません）
 """

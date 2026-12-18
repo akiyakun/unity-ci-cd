@@ -5,11 +5,12 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from .settings import NONE_REF, SAME_GROUP
+from .settings import SAME_GROUP
 from .yaml_reader import ref_of, to_int
 from .index import Index, join_where
 from .changes import Change, RANK, canon, diff_value, mk, rows_to_changes
 from .prefab import instance_mods, mod_rows
+from . import noise_rules
 
 
 @dataclass
@@ -19,7 +20,7 @@ class FileResult:
     old_path: str = ""
     changes: list = field(default_factory=list)
     note: str = ""
-    auto: dict = field(default_factory=dict)  # 自動で作られる項目 → 件数
+    auto: dict = field(default_factory=dict)  # 件数だけ出すルールの label → 件数
 
 
 TYPE_SUFFIX_RE = re.compile(r"^(.*?)( \([^()]*\))?$")
@@ -28,13 +29,6 @@ TYPE_SUFFIX_RE = re.compile(r"^(.*?)( \([^()]*\))?$")
 SIB_RE = re.compile(r"[^\s/]#\d+(?=[/ ]|$)", re.M)
 IDX_RE = re.compile(r"\[(\d+)\]")
 SIZE_SUFFIX = " の要素数"
-
-
-def is_runtime_mesh(c: Change) -> bool:
-    """Spine などが実行時に作るメッシュ（MeshFilter.m_Mesh が空になる・戻るだけ）。"""
-    nonish = (NONE_REF, "（プレハブの値）", "（プレハブの値に戻した）", "")
-    return (c.kind == "changed" and c.detail == ".m_Mesh" and c.where.endswith("(MeshFilter)")
-            and c.old in nonish and c.new in nonish)
 
 
 def common_parent(paths: list[str]) -> tuple[str, list[str]]:
@@ -51,13 +45,11 @@ def common_parent(paths: list[str]) -> tuple[str, list[str]]:
 
 
 def finish(fr: FileResult) -> None:
-    """自動の項目を数だけにし、同じ変更・同じ追加が並ぶものを 1 行にまとめる。"""
+    """ルールで件数だけにする項目（auto。detail はルールの label）を数にし、同じ変更・同じ追加が並ぶものを 1 行にまとめる。"""
     rest = []
     for c in fr.changes:
         if c.kind == "auto":
             fr.auto[c.detail] = fr.auto.get(c.detail, 0) + 1
-        elif is_runtime_mesh(c):
-            fr.auto["m_Mesh（MeshFilter）"] = fr.auto.get("m_Mesh（MeshFilter）", 0) + 1
         else:
             rest.append(c)
     # 要素を足した行があるときは、増えただけの「要素数」の行を出さない
@@ -165,6 +157,7 @@ def top_only(idx: Index, fids: set[int]) -> list[int]:
 def diff_indexes(old: Index, new: Index) -> list[Change]:
     ch: list[Change] = []
     o, n = old.docs, new.docs
+    rules = noise_rules.get()
     is_go = lambda d: d.type_name == "GameObject" and not d.stripped
     is_pi = lambda d: d.type_name == "PrefabInstance"
     is_comp = lambda d: (not d.stripped) and d.type_name not in ("GameObject", "PrefabInstance") and "m_GameObject" in d.props
@@ -209,7 +202,7 @@ def diff_indexes(old: Index, new: Index) -> list[Change]:
         rows: list = []
         a = {k: v for k, v in od.props.items() if k not in ("m_Name", "m_Father")} if is_go(nd) or nd.type_name in ("Transform", "RectTransform") else od.props
         b = {k: v for k, v in nd.props.items() if k not in ("m_Name", "m_Father")} if is_go(nd) or nd.type_name in ("Transform", "RectTransform") else nd.props
-        diff_value(old, new, a, b, "", rows)
+        diff_value(old, new, a, b, "", rows, rules.for_doc(old, new, f, t, p or "?"))
         ch.extend(rows_to_changes(rows, where, p or ""))
         if is_go(nd) and str(od.props.get("m_Name")) != str(nd.props.get("m_Name")):
             ch.append(mk("renamed", old.resolve(f)[0] or "?", "", str(od.props.get("m_Name")), str(nd.props.get("m_Name")), p or ""))

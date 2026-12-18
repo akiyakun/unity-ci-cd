@@ -25,6 +25,8 @@ class Index:
         self._resolved: dict[int, tuple] = {}
         self._root: int | None | bool = False
         self._sib: dict | None = None
+        self._by_go: dict[int, list[int]] | None = None
+        self._comps: dict[int, list] = {}
 
     def doc(self, fid: int) -> Doc | None:
         return self.docs.get(fid)
@@ -298,6 +300,81 @@ class Index:
                 base = self.instance_path(d.file_id)
                 return (f"{base}/{rel}" if rel else base), t
         return None, ""
+
+    # --- ルールの条件（同じ GameObject のコンポーネント・入っているプレハブ）
+    def locate(self, fid: int, guid: str | None = None) -> "tuple[Index, int, list[str]] | None":
+        """その物が本当に書かれているファイルまでたどる → (Index, fileID, 通った元のプレハブのパス)。引けなければ None。
+        guid があれば、そのプレハブの中の fileID として引く（PrefabInstance の上書き先）。"""
+        idx: Index | None = self.source_index(guid) if guid else self
+        paths: list[str] = []
+        for _ in range(8):  # 入れ子・バリアントの深さの上限（循環よけ）
+            if idx is None:
+                return None
+            if idx.depth > 0 and idx.path not in paths:
+                paths.append(idx.path)
+            d = idx.doc(fid)
+            if d is not None and not d.stripped:
+                return idx, fid, paths
+            if d is not None:  # stripped → 元のプレハブの中の物
+                src = ref_of(d.props.get("m_CorrespondingSourceObject"))
+                if not src or not src[1]:
+                    return None
+                idx, fid = idx.source_index(src[1]), src[0]
+                continue
+            # このファイルに書かれていない、入れ子のプレハブの中の物（_nested と同じ引き方）
+            for pi in idx.docs.values():
+                if pi.type_name != "PrefabInstance":
+                    continue
+                inner_id = (fid ^ pi.file_id) & MASK63
+                si = idx.pi_source(pi.file_id)
+                if si is not None and si.resolve(inner_id)[0] is not None:
+                    idx, fid = si, inner_id
+                    break
+            else:
+                return None
+        return None
+
+    def _comp_id(self, fid: int) -> tuple[str, str]:
+        """コンポーネント → (型名, スクリプトの guid)。スクリプトでなければ guid は ""。"""
+        d = self.doc(fid)
+        s = ref_of(d.props.get("m_Script")) if d is not None and d.type_name == "MonoBehaviour" else None
+        return self.type_label(fid), (s[1] or "") if s else ""
+
+    def components_on(self, fid: int) -> list[tuple[str, str]]:
+        """fid（GameObject かコンポーネント）と同じ GameObject に付いているコンポーネントの (型名, スクリプトの guid)。
+        GameObject がプレハブの中の物（stripped）なら、このファイルで足した分と、元のプレハブの分を合わせる。"""
+        go = self.go_of(fid)
+        if go is None:
+            return []
+        if go in self._comps:
+            return self._comps[go]
+        self._comps[go] = res = []  # 循環よけ
+        gd = self.doc(go)
+        if gd is not None and not gd.stripped:
+            for c in gd.props.get("m_Component") or []:
+                r = ref_of(c.get("component")) if isinstance(c, dict) else None
+                if not r:
+                    continue
+                if self.doc(r[0]) is not None:
+                    res.append(self._comp_id(r[0]))
+                else:
+                    loc = self.locate(r[0])
+                    if loc:
+                        res.append(loc[0]._comp_id(loc[1]))
+            return res
+        if self._by_go is None:  # このファイルに書いてあるコンポーネントを、付け先ごとに分けておく
+            self._by_go = {}
+            for d in self.docs.values():
+                if d.stripped or d.type_name in ("GameObject", "PrefabInstance"):
+                    continue
+                g = ref_of(d.props.get("m_GameObject"))
+                if g and g[0]:
+                    self._by_go.setdefault(g[0], []).append(d.file_id)
+        res.extend(self._comp_id(f) for f in self._by_go.get(go, []))
+        loc = self.locate(go)
+        if loc and (loc[0] is not self or loc[1] != go):
+            res.extend(loc[0].components_on(loc[1]))
+        return res
 
     def describe(self, fid: int) -> str:
         p, t = self.resolve(fid)

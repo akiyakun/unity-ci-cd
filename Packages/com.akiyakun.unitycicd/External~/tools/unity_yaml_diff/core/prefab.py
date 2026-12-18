@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import re
 
-from .settings import AUTO_KEYS, COLLAPSE
+from .settings import COLLAPSE
 from .yaml_reader import Doc, ref_of, to_int
 from .index import Index, join_where
 from .values import fmt_scalar, pretty_prop, scalar_eq
 from .changes import Change, mk
+from . import noise_rules
 
 
 ARRAY_DATA_RE = re.compile(r"\.Array\.data\[(\d+)\]")
@@ -79,21 +80,35 @@ def mod_rows(old: Index | None, new: Index, a: dict, b: dict, base: str, only_ne
     groups: dict[tuple, list] = {}
     auto_done = set()
     out = []
+    rules = noise_rules.get()
+    targets: dict = {}  # 上書き先 → (ルートより下の相対パス, 型名)
+
+    def target_of(t) -> tuple[str, str]:
+        if t not in targets:
+            targets[t] = new.describe_target({"fileID": str(t[0]), "guid": t[1]}) if t else ("?", "")
+        return targets[t]
+
     for t, pp in keys:
         if only_new and (pp.split(".")[0] in SKIP_ON_NEW_INSTANCE):
             continue
-        if pp.split(".")[0] in AUTO_KEYS:
-            if (t, pp.split(".")[0]) not in auto_done:
-                auto_done.add((t, pp.split(".")[0]))
-                target = {"fileID": str(t[0]), "guid": t[1]} if t else None
-                rel, typ = new.describe_target(target) if t else ("?", "")
-                out.append(mk("auto", join_where(base, rel, typ), pp.split(".")[0], anchor=base))
-            continue
-        if skip_root_name and pp == "m_Name":
-            target = {"fileID": str(t[0]), "guid": t[1]} if t else None
-            rel, _ = new.describe_target(target) if t else ("?", "")
-            if rel == "":
+        # ルールに当たった上書きは、件数だけの行（上書き先・項目の先頭ごとに 1 件）にするか、出さない
+        rel, typ = target_of(t)
+        tr = rules.for_type(typ)
+        cands = tr.for_prop(noise_rules.clean_mod_prop(pp)) if tr is not None else ()
+        if cands:
+            k = (t, pp)
+            sa = show_mod(old, a[k]) if old is not None and not only_new and k in a else "（プレハブの値）"
+            sb = show_mod(new, b[k]) if k in b else "（プレハブの値に戻した）"
+            probe = noise_rules.Probe(new, old, f"{base}/{rel}" if rel else base, target=t, file=new.path)
+            rule = rules.check_mod(cands, sa, sb, probe)
+            if rule is not None:
+                done = (t, rule.id, pp.split(".")[0])
+                if rule.collapse and done not in auto_done:
+                    auto_done.add(done)
+                    out.append(mk("auto", join_where(base, rel, typ), rule.label, anchor=base))
                 continue
+        if skip_root_name and pp == "m_Name" and rel == "":
+            continue
         am = ARRAY_DATA_RE.search(pp)
         if am:
             gkey = (t, "arr", pp[: am.start()])
@@ -102,8 +117,7 @@ def mod_rows(old: Index | None, new: Index, a: dict, b: dict, base: str, only_ne
             gkey = (t, "vec", vm.group(1)) if vm else (t, "one", pp)
         groups.setdefault(gkey, []).append((t, pp))
     for (t, kind, prop), members in groups.items():
-        target = {"fileID": str(t[0]), "guid": t[1]} if t else None
-        rel, typ = new.describe_target(target) if t else ("?", "")
+        rel, typ = target_of(t)
         where = join_where(base, rel, typ)
         if kind == "vec" and len(members) > 1:
             comps = sorted(members, key=lambda k: "xyzwrgba".index(k[1][-1]))

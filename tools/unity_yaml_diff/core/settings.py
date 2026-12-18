@@ -13,8 +13,7 @@ COLLAPSE = 8  # 1 つの配列でこれより多く変わったら 1 行にま�
 SAME_GROUP = 3  # 同じ変更がこれ以上の数のオブジェクトにあれば 1 行にまとめる
 MAX_LISTED = 20
 SAME_SHOWN = 6  # まとめた行で名前を出す数
-# Unity・パッケージが自動で計算して書く項目（人の作業の結果として変わるだけなので、件数だけ出す）
-AUTO_KEYS = {"m_LocalAABB", "m_SpriteTilingProperty", "m_ShapeTexture"}
+# Unity・パッケージが自動で書く項目（件数だけ出す・出さない）は noise_rules.json のルールで決める（core/noise_rules.py）
 MAX_RENAMES = 20
 
 # 比べない項目（ほかの行で表すもの・意味の無いもの）

@@ -1,0 +1,58 @@
+{
+  "_説明": "自動で変わる項目のルール（標準）。Unity やパッケージが勝手に書き直す項目を、一覧では件数だけにし、textconv では出さない。プロジェクトで足す・置き換える・止めるときは unity_yaml_diff_rules.json に書く（書き方は README）。ここは unity-ci-cd から配るので、プロジェクトでは書き換えない。",
+  "rules": [
+    {
+      "id": "auto-local-aabb",
+      "action": "collapse",
+      "label": "m_LocalAABB",
+      "property": "m_LocalAABB",
+      "note": "レンダラーの範囲。形から計算される"
+    },
+    {
+      "id": "auto-sprite-tiling",
+      "action": "collapse",
+      "label": "m_SpriteTilingProperty",
+      "property": "m_SpriteTilingProperty",
+      "note": "スプライトのタイル表示に合わせるコライダーの情報。スプライトから計算される"
+    },
+    {
+      "id": "auto-shape-texture",
+      "action": "collapse",
+      "label": "m_ShapeTexture",
+      "property": "m_ShapeTexture",
+      "note": "SpriteShape のテクスチャ。プロファイルから決まる"
+    },
+    {
+      "id": "runtime-mesh",
+      "action": "collapse",
+      "label": "m_Mesh（MeshFilter）",
+      "component": "MeshFilter",
+      "property": "m_Mesh",
+      "values": ["none", "prefab"],
+      "same_object_has": [
+        "SkeletonAnimation", "guid:d247ba06193faa74d9335f5481b2b56c",
+        "SkeletonMecanim", "guid:f9db98c60740638449864eb028fbe7ad",
+        "SkeletonRenderer", "guid:e075b9a3e08e2f74fbd651c858ab16ed",
+        "SkeletonPartsRenderer", "guid:1c0b968d1e7333b499e347acb644f1c1",
+        "TextMeshPro", "guid:9541d86e2fd84c1d9990edf0852d74ab",
+        "TMP_SubMesh", "guid:07994bfe8b0e4adb97d706de5dea48d5"
+      ],
+      "note": "実行時にメッシュを作るもの（Spine・3D の TextMeshPro）。メッシュが「なし」とプレハブの値の間で変わっただけのとき。guid はパッケージが手元に無くて名前を引けないとき用"
+    },
+    {
+      "id": "editor-class-identifier",
+      "action": "collapse",
+      "label": "m_EditorClassIdentifier",
+      "property": "m_EditorClassIdentifier",
+      "note": "スクリプトのアセンブリ・名前空間・クラス名。Unity が m_Script から書き直す"
+    },
+    {
+      "id": "sorting-layer-index",
+      "action": "collapse",
+      "label": "m_SortingLayer",
+      "component": ["*Renderer", "SortingGroup"],
+      "property": "m_SortingLayer",
+      "note": "Sorting Layer の並び順の番号。m_SortingLayerID（Sorting Layer そのもの）から決まる。Sorting Layer を変えたときは m_SortingLayerID の行が出る"
+    }
+  ]
+}

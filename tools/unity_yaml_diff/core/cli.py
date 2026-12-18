@@ -12,6 +12,7 @@ from .yaml_reader import to_int
 from .index import Context
 from .inspector_names import set_root
 from .file_diff import FileResult, SIB_RE, describe_new_file, diff_indexes, finish
+from . import noise_rules
 
 
 def changed_files(git: Git, a: str | None, b: str | None, cached: bool, paths: list[str]) -> list[tuple[str, int, str, str]]:
@@ -50,6 +51,7 @@ def main() -> int:
     ap.add_argument("--cached", action="store_true", help="HEAD とステージを比べる")
     ap.add_argument("--json", action="store_true", help="JSON で出す")
     ap.add_argument("--textconv", metavar="FILE", help="1 つのファイルを読める行にして出す（git の textconv 用）")
+    ap.add_argument("--check-rules", action="store_true", help="自動で変わる項目のルール（noise_rules.json・unity_yaml_diff_rules.json）を読んで、使うルールと警告を出す")
     argv = sys.argv[1:]
     paths: list[str] = []
     if "--" in argv:
@@ -72,6 +74,15 @@ def main() -> int:
             except OSError:
                 pass
             return 0
+
+    if ns.check_rules:
+        try:
+            set_root(git_root())
+        except SystemExit:  # git の外でも、ツールのルールだけは確かめられる
+            pass
+        rs = noise_rules.get()
+        print("\n".join(noise_rules.describe(rs)))
+        return 1 if rs.warnings else 0
 
     revs = list(ns.revs)
     if len(revs) == 1 and "..." in revs[0]:
@@ -98,6 +109,8 @@ def _list(ns, a: str | None, b: str | None, paths: list[str]) -> int:
     old_rev = a or "HEAD"
     new_rev = b if b else (":" if ns.cached else None)
     ctx = Context(git, [new_rev, old_rev], untracked=new_rev is None)  # 作業ツリーと比べるときだけ、未追跡の .meta も見る
+    for w in noise_rules.get().warnings:  # ルールの書き方の間違いは、1 回だけ知らせる（そのルールは使わない）
+        print(f"警告: {w}", file=sys.stderr)
 
     results: list[FileResult] = []
     renames: list[tuple[str, str]] = []
@@ -152,7 +165,8 @@ def _list(ns, a: str | None, b: str | None, paths: list[str]) -> int:
             print(t)
         if r.auto:
             n = sum(r.auto.values())
-            print(f"  （Unity が自動で作る項目の変更 {n} 件は省略: {', '.join(sorted(r.auto))}）")
+            each = ", ".join(f"{label} {r.auto[label]} 件" for label in sorted(r.auto))  # ルールの label ごとの件数
+            print(f"  （Unity が自動で作る項目の変更 {n} 件は省略: {each}）")
         print()
     if sib_note:
         print("※ 名前の後ろの #1, #2 … は、同じ親の下に同じ名前が複数あるときの、ヒエラルキーの上からの順番です。")

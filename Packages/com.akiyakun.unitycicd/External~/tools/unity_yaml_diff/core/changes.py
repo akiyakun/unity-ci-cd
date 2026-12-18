@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from .settings import AUTO_KEYS, COLLAPSE, IGNORE_KEYS, NO_ITEM, SAME_SHOWN
+from .settings import COLLAPSE, IGNORE_KEYS, NO_ITEM, SAME_SHOWN
 from .yaml_reader import ref_of
 from .index import Index
 from .inspector_names import label_detail
+from .noise_rules import MISSING
 from .values import deep_eq, fmt_value, is_vec
 
 
@@ -56,26 +57,29 @@ def canon(v) -> str:
     return json.dumps(v, sort_keys=True, ensure_ascii=False)
 
 
-def diff_value(old: Index, new: Index, a, b, path: str, rows: list):
-    """rows に (種類, 項目, 古い表示, 新しい表示) を足す。種類は chg / ins / del / sum。"""
+def diff_value(old: Index, new: Index, a, b, path: str, rows: list, rules=None):
+    """rows に (種類, 項目, 古い表示, 新しい表示) を足す。種類は chg / ins / del / sum / auto。
+    rules（noise_rules.DocRules）があれば、ルールに当たった項目は、件数だけの行（auto）にするか、出さない。"""
     if isinstance(a, dict) and isinstance(b, dict) and ref_of(a) is None and ref_of(b) is None and not (is_vec(a) and is_vec(b)):
         for k in list(a.keys()) + [k for k in b.keys() if k not in a]:
             if k in IGNORE_KEYS:
                 continue
-            if k in AUTO_KEYS:
-                if not deep_eq(a.get(k), b.get(k)):
-                    rows.append(("auto", k, "", ""))
-                continue
             p = f"{path}.{k}" if path else k
+            if rules is not None:
+                rule = rules.check(old, new, p, a.get(k, MISSING), b.get(k, MISSING))
+                if rule is not None:
+                    if rule.collapse and not deep_eq(a.get(k), b.get(k)):
+                        rows.append(("auto", rule.label, "", ""))
+                    continue
             if k not in b:
                 rows.append(("chg", p, fmt_value(old, a[k]), NO_ITEM))
             elif k not in a:
                 rows.append(("chg", p, NO_ITEM, fmt_value(new, b[k])))
             else:
-                diff_value(old, new, a[k], b[k], p, rows)
+                diff_value(old, new, a[k], b[k], p, rows, rules)
         return
     if isinstance(a, list) and isinstance(b, list):
-        diff_list(old, new, a, b, path, rows)
+        diff_list(old, new, a, b, path, rows, rules)
         return
     if deep_eq(a, b):
         return
@@ -89,7 +93,7 @@ def diff_value(old: Index, new: Index, a, b, path: str, rows: list):
     rows.append(("chg", path, sa, sb))
 
 
-def diff_list(old: Index, new: Index, a: list, b: list, path: str, rows: list):
+def diff_list(old: Index, new: Index, a: list, b: list, path: str, rows: list, rules=None):
     if len(a) == len(b) and all(deep_eq(x, y) for x, y in zip(a, b)):
         return
     # [SerializeReference] の RefIds は rid で合わせる
@@ -103,7 +107,7 @@ def diff_list(old: Index, new: Index, a: list, b: list, path: str, rows: list):
             elif rid not in ma:
                 rows.append(("ins", p, "", fmt_value(new, mb[rid].get("type"))))
             else:
-                diff_value(old, new, ma[rid], mb[rid], p, rows)
+                diff_value(old, new, ma[rid], mb[rid], p, rows, rules)
         return
     import difflib  # 配列が変わったときだけ使う（読み込みに時間がかかるので、ここで読む）
 
@@ -115,7 +119,7 @@ def diff_list(old: Index, new: Index, a: list, b: list, path: str, rows: list):
             continue
         n = min(i2 - i1, j2 - j1) if op == "replace" else 0
         for k in range(n):
-            diff_value(old, new, a[i1 + k], b[j1 + k], f"{path}[{j1 + k}]", local)
+            diff_value(old, new, a[i1 + k], b[j1 + k], f"{path}[{j1 + k}]", local, rules)
         for k in range(i1 + n, i2):
             local.append(("del", f"{path}[{k}]", fmt_value(old, a[k]), ""))
         for k in range(j1 + n, j2):

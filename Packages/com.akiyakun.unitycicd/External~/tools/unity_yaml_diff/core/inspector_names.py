@@ -60,20 +60,25 @@ def _load(path: str, into: dict) -> None:
             into.setdefault(typ, {}).update({k: v for k, v in m.items() if isinstance(v, str)})
 
 
+def project_files(name: str) -> list[str]:
+    """プロジェクトが置くファイル（名前の表・ルール）の候補。リポジトリのいちばん上、Unity プロジェクトのいちばん上（tools/ の 1 つ上）。"""
+    cands = [os.path.join(r, name) for r in _roots]
+    cands.append(os.path.join(os.path.dirname(os.path.dirname(TOOL_DIR)), name))
+    res: list[str] = []
+    for p in cands:
+        p = os.path.normcase(os.path.abspath(p))
+        if p not in res:
+            res.append(p)
+    return res
+
+
 def _table() -> dict[str, dict[str, str]]:
     global _tables
     if _tables is None:
         t: dict[str, dict[str, str]] = {}
         _load(STD_TABLE, t)
-        # プロジェクトの表: リポジトリのいちばん上、Unity プロジェクトのいちばん上（tools/ の 1 つ上）
-        cands = [os.path.join(r, PROJECT_TABLE) for r in _roots]
-        cands.append(os.path.join(os.path.dirname(os.path.dirname(TOOL_DIR)), PROJECT_TABLE))
-        seen = set()
-        for p in cands:
-            p = os.path.normcase(os.path.abspath(p))
-            if p not in seen:
-                seen.add(p)
-                _load(p, t)
+        for p in project_files(PROJECT_TABLE):
+            _load(p, t)
         _tables = t
     return _tables
 

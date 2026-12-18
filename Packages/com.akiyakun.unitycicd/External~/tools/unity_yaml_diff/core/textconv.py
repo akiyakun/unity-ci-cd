@@ -15,12 +15,14 @@ from .git_repo import Git, git_root
 from .index import Context, Index, join_where
 from .inspector_names import label_detail, set_root
 from .prefab import instance_mods, show_mod
-from .settings import AUTO_KEYS, IGNORE_KEYS
+from . import noise_rules
+from .settings import IGNORE_KEYS
 from .values import is_vec, pretty_prop
 from .yaml_reader import ref_of
 
-# 行にしない項目（階層パス・型名ですでに表しているもの、並び順だけのもの）
-SKIP_KEYS = IGNORE_KEYS | AUTO_KEYS | {"m_Name", "m_Father", "m_RootOrder", "m_Script", "m_EditorClassIdentifier"}
+# 行にしない項目（階層パス・型名ですでに表しているもの、並び順だけのもの）。
+# 自動で変わる項目は、ルール（noise_rules）に当たった行を出さない（件数だけ出すルールも、出さないルールも同じ）
+SKIP_KEYS = IGNORE_KEYS | {"m_Name", "m_Father", "m_RootOrder", "m_Script", "m_EditorClassIdentifier"}
 LONG = 60
 NEG_ZERO_RE = re.compile(r"-0(\.0*)?")
 
@@ -65,6 +67,7 @@ def _flatten(idx: Index, v, prop: str, out: list[tuple[str, str]]):
 def entries_of(idx: Index) -> list[tuple[str, str]]:
     """(どこ, 続き) の組。どこ＝「階層パス (型)」、続き＝「.項目 = 値」や「 （プレハブ …）」、物そのものは ""。"""
     lines: list[tuple[str, str]] = []
+    rules = noise_rules.get(textconv=True)
     for d in idx.docs.values():
         if d.stripped:
             continue
@@ -73,8 +76,6 @@ def entries_of(idx: Index) -> list[tuple[str, str]]:
             src = ref_of(d.props.get("m_SourcePrefab"))
             lines.append((base, f" （プレハブ {idx.describe_ref(src) if src else '?'}）"))
             for (t, pp), val in instance_mods(idx, d).items():
-                if pp.split(".")[0] in AUTO_KEYS:
-                    continue
                 target = {"fileID": str(t[0]), "guid": t[1]} if t else None
                 rel, typ = idx.describe_target(target) if t else ("?", "")
                 if pp == "m_Name" and rel == "":
@@ -82,6 +83,10 @@ def entries_of(idx: Index) -> list[tuple[str, str]]:
                 shown = show_mod(idx, val)
                 if NEG_ZERO_RE.fullmatch(shown):  # 上書きの値も -0 を 0 にそろえる
                     shown = shown[1:]
+                tr = rules.for_type(typ)
+                cands = tr.for_prop(noise_rules.clean_mod_prop(pp)) if tr is not None else ()
+                if cands and rules.hides_line(cands, shown, noise_rules.Probe(idx, None, f"{base}/{rel}" if rel else base, target=t)):
+                    continue
                 lines.append((join_where(base, rel, typ), f".{pretty_prop(pp)} = {shown}"))
             mod = d.props.get("m_Modification") or {}
             for name, label in (("m_RemovedComponents", "プレハブのコンポーネントを外した"),
@@ -95,7 +100,21 @@ def entries_of(idx: Index) -> list[tuple[str, str]]:
         if d.type_name == "GameObject":
             lines.append((path or "?", ""))
         props: list[tuple[str, str]] = []
-        _flatten(idx, d.props, "", props)
+        tr = rules.for_type(typ)
+        if tr is None:
+            _flatten(idx, d.props, "", props)
+        else:
+            # 条件の無いルールは先頭の階層のキーを飛ばすだけ。条件のあるルールは、当たる型の物だけ 1 行ずつ調べる
+            skip = tr.top_skip
+            _flatten(idx, {k: v for k, v in d.props.items() if k not in skip} if skip else d.props, "", props)
+            if tr.rest:
+                probe = noise_rules.Probe(idx, None, path or "?", fid=d.file_id)
+                kept = []
+                for prop, val in props:
+                    cands = tr.for_prop(noise_rules.clean_prop(prop))
+                    if not (cands and rules.hides_line(cands, val, probe)):
+                        kept.append((prop, val))
+                props = kept
         for prop, val in props:
             lines.append((where, f".{prop} = {val}"))
     return lines
