@@ -1,0 +1,183 @@
+{
+  "_説明": "シリアライズ名 → インスペクターでの名前の表。{\"型名\": {\"項目\": \"名前\"}}。項目は . 区切り（[n] は書かない）。\"*\" はどの型にも効く。残りの部分は規則で名前を作って足す。プロジェクトで足す・直すときは unity_yaml_diff_names.json に書く（README）。",
+  "*": {
+    "m_Enabled": "Enabled",
+    "m_Materials": "Materials",
+    "m_SortingLayerID": "Sorting Layer",
+    "m_SortingOrder": "Order in Layer",
+    "m_SortingLayer": "Sorting Layer の並び順の番号（インスペクターには出ない）",
+    "m_SmallMeshCulling": "（インスペクターには出ない）",
+    "m_SelectedEditorRenderState": "（インスペクターには出ない）",
+    "m_ScaleInLightmap": "（インスペクターには出ない）",
+    "m_StaticBatchInfo": "（インスペクターには出ない）"
+  },
+  "GameObject": {
+    "m_IsActive": "Active（名前の左のチェック）",
+    "m_Layer": "Layer",
+    "m_TagString": "Tag",
+    "m_StaticEditorFlags": "Static",
+    "m_Icon": "Icon"
+  },
+  "Transform": {
+    "m_LocalPosition": "Position",
+    "m_LocalRotation": "Rotation（四元数）",
+    "m_LocalEulerAnglesHint": "Rotation",
+    "m_LocalScale": "Scale",
+    "m_ConstrainProportionsScale": "Scale の比率固定"
+  },
+  "RectTransform": {
+    "m_LocalPosition": "Position",
+    "m_LocalRotation": "Rotation（四元数）",
+    "m_LocalEulerAnglesHint": "Rotation",
+    "m_LocalScale": "Scale",
+    "m_AnchoredPosition": "Pos",
+    "m_SizeDelta": "Width / Height",
+    "m_AnchorMin": "Anchors > Min",
+    "m_AnchorMax": "Anchors > Max",
+    "m_Pivot": "Pivot"
+  },
+  "SpriteRenderer": {
+    "m_Sprite": "Sprite",
+    "m_Color": "Color",
+    "m_FlipX": "Flip X",
+    "m_FlipY": "Flip Y",
+    "m_DrawMode": "Draw Mode",
+    "m_Size": "Size",
+    "m_MaskInteraction": "Mask Interaction",
+    "m_SpriteSortPoint": "Sprite Sort Point",
+    "m_Materials": "Material"
+  },
+  "SpriteShapeRenderer": {
+    "m_Color": "Color",
+    "m_MaskInteraction": "Mask Interaction",
+    "m_SpriteSortPoint": "Sprite Sort Point"
+  },
+  "SpriteShapeController": {
+    "m_SpriteShape": "Profile",
+    "m_UpdateCollider": "Update Collider",
+    "m_ColliderDetail": "Collider > Detail",
+    "m_ColliderOffset": "Collider > Offset"
+  },
+  "ParticleSystem": {
+    "lengthInSec": "Duration",
+    "looping": "Looping",
+    "prewarm": "Prewarm",
+    "playOnAwake": "Play On Awake",
+    "startDelay": "Start Delay",
+    "simulationSpeed": "Simulation Speed",
+    "moveWithTransform": "Simulation Space",
+    "InitialModule": "Main",
+    "InitialModule.startLifetime": "Start Lifetime",
+    "InitialModule.startSpeed": "Start Speed",
+    "InitialModule.size3D": "3D Start Size",
+    "InitialModule.startSize": "Start Size",
+    "InitialModule.startSizeY": "Start Size Y",
+    "InitialModule.startSizeZ": "Start Size Z",
+    "InitialModule.rotation3D": "3D Start Rotation",
+    "InitialModule.startRotation": "Start Rotation",
+    "InitialModule.startRotationX": "Start Rotation X",
+    "InitialModule.startRotationY": "Start Rotation Y",
+    "InitialModule.startColor": "Start Color",
+    "InitialModule.gravityModifier": "Gravity Modifier",
+    "InitialModule.maxNumParticles": "Max Particles",
+    "EmissionModule": "Emission",
+    "EmissionModule.rateOverTime": "Rate over Time",
+    "EmissionModule.rateOverDistance": "Rate over Distance",
+    "ShapeModule": "Shape",
+    "ShapeModule.type": "Shape",
+    "ShapeModule.m_Rotation": "Rotation",
+    "ShapeModule.m_Position": "Position",
+    "ShapeModule.m_Scale": "Scale",
+    "VelocityModule": "Velocity over Lifetime",
+    "ClampVelocityModule": "Limit Velocity over Lifetime",
+    "InheritVelocityModule": "Inherit Velocity",
+    "ForceModule": "Force over Lifetime",
+    "ColorModule": "Color over Lifetime",
+    "ColorModule.gradient": "Color",
+    "ColorBySpeedModule": "Color by Speed",
+    "SizeModule": "Size over Lifetime",
+    "SizeBySpeedModule": "Size by Speed",
+    "RotationModule": "Rotation over Lifetime",
+    "RotationBySpeedModule": "Rotation by Speed",
+    "ExternalForcesModule": "External Forces",
+    "NoiseModule": "Noise",
+    "CollisionModule": "Collision",
+    "TriggerModule": "Triggers",
+    "SubModule": "Sub Emitters",
+    "UVModule": "Texture Sheet Animation",
+    "UVModule.tilesX": "Tiles X",
+    "UVModule.tilesY": "Tiles Y",
+    "LightsModule": "Lights",
+    "TrailModule": "Trails",
+    "CustomDataModule": "Custom Data"
+  },
+  "ParticleSystemRenderer": {
+    "m_RenderMode": "Render Mode",
+    "m_Mesh": "Mesh",
+    "m_Materials": "Material",
+    "m_SortMode": "Sort Mode",
+    "m_SortingFudge": "Sorting Fudge",
+    "m_MinParticleSize": "Min Particle Size",
+    "m_MaxParticleSize": "Max Particle Size",
+    "m_RenderAlignment": "Render Alignment",
+    "m_Pivot": "Pivot"
+  },
+  "MeshFilter": {
+    "m_Mesh": "Mesh"
+  },
+  "BoxCollider2D": {
+    "m_IsTrigger": "Is Trigger",
+    "m_UsedByEffector": "Used By Effector",
+    "m_Offset": "Offset",
+    "m_Size": "Size",
+    "m_EdgeRadius": "Edge Radius",
+    "m_AutoTiling": "Auto Tiling"
+  },
+  "CircleCollider2D": {
+    "m_IsTrigger": "Is Trigger",
+    "m_Offset": "Offset",
+    "m_Radius": "Radius"
+  },
+  "EdgeCollider2D": {
+    "m_IsTrigger": "Is Trigger",
+    "m_Offset": "Offset",
+    "m_EdgeRadius": "Edge Radius",
+    "m_Points": "Points"
+  },
+  "Rigidbody2D": {
+    "m_BodyType": "Body Type",
+    "m_Mass": "Mass",
+    "m_LinearDrag": "Linear Drag",
+    "m_AngularDrag": "Angular Drag",
+    "m_GravityScale": "Gravity Scale",
+    "m_Constraints": "Constraints",
+    "m_Interpolate": "Interpolate"
+  },
+  "Camera": {
+    "orthographic": "Projection",
+    "orthographic size": "Size",
+    "field of view": "Field of View",
+    "near clip plane": "Clipping Planes > Near",
+    "far clip plane": "Clipping Planes > Far",
+    "m_BackGroundColor": "Background",
+    "m_Depth": "Depth"
+  },
+  "Light2D": {
+    "m_LightType": "Light Type",
+    "m_Color": "Color",
+    "m_Intensity": "Intensity",
+    "m_FalloffIntensity": "Falloff Strength",
+    "m_ShapeLightFalloffSize": "Falloff",
+    "m_PointLightInnerRadius": "Radius > Inner",
+    "m_PointLightOuterRadius": "Radius > Outer",
+    "m_ApplyToSortingLayers": "Target Sorting Layers",
+    "m_LightCookieSprite": "Sprite"
+  },
+  "Animator": {
+    "m_Controller": "Controller",
+    "m_Avatar": "Avatar",
+    "m_ApplyRootMotion": "Apply Root Motion",
+    "m_UpdateMode": "Update Mode",
+    "m_CullingMode": "Culling Mode"
+  }
+}
