@@ -15,6 +15,7 @@ GitHub Actions などの runner は使わず、この PC だけで完結しま�
 <CICD_ROOT>\                       例: C:\local\cicd
   tools\steam-nightly\             scripts\ の中身をコピーしたもの(全プロジェクト共通)
   tools\steamcmd\steamcmd.exe      steamcmd(ログイン情報もここにキャッシュされる)
+  actions-runner\<name>\           GitHub Actions の runner(手順 7 を行ったときだけ)
   <name>\                          プロジェクトごとのフォルダ 例: itomon-survivors
     config.json                    設定
     repo\                          clone したリポジトリ(Library は残してビルドを速くする)
@@ -84,6 +85,24 @@ powershell -ExecutionPolicy Bypass -File $root\tools\steam-nightly\register-task
 - 自動ログオンはユーザーにしてもらう: `netplwiz` で「ユーザーがこのコンピューターを使うには…」のチェックを外し、パスワードを入力(チェックが無いときは 設定 > アカウント > サインイン オプション の「Windows Hello サインインのみを許可する」をオフにする)。
 - スリープしないようにする(ユーザーの了承を得てから): `powercfg /change standby-timeout-ac 0`
 - `Start-ScheduledTask -TaskPath '\CICD\' -TaskName '<name> nightly'` で一度動かし、変更がなければ「変更がないので終わります」になることを確かめる。
+
+### 7. GitHub から手動で動かせるようにする(任意)
+PC の外(Mac やスマホ)から、Actions タブの「Run workflow」で nightly.ps1 を動かせるようにします。
+CICD の PC から GitHub へ外向きにつなぐだけなので、ポート開放や VPN は要りません。GitHub のリポジトリが対象です。
+
+1. runner を入れる(actions/runner の最新版を GitHub から取ってくるので、その前にユーザーに確認する):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File $root\tools\steam-nightly\register-runner.ps1 -Repo <owner/name> -Name <name>
+   ```
+   `<root>\actions-runner\<name>` に入り、ラベル `steam-nightly` だけで登録されます(既定のラベル self-hosted / Windows / X64 は付けないので、
+   `runs-on: [self-hosted, Windows]` の既存のワークフローには拾われません)。タスクスケジューラの `\CICD\<name> runner` がログオン時に起動します。
+2. `templates/steam-build.yml` を対象リポジトリの `.github/workflows/steam-build.yml` に置き、`env` のパスと `inputs.branch` の選択肢を合わせて、
+   既定のブランチに入れてもらう(workflow_dispatch は既定のブランチにあるワークフローしか実行できない)。PR を作るのがよい。
+3. 実行は Actions タブ > Steam build (manual) > Run workflow、または `gh workflow run steam-build.yml -R <owner/name> -f branch=develop -f mode=upload`。
+
+選べるもの: ビルドするブランチ(`nightly.ps1 -Branch`)、upload / build-only / preview、force(既定オン)。
+config.json と違うブランチを上げても set_live の先は同じなので、次の毎日のタスクで config.json のブランチがビルドし直されます。
+毎日のタスクと重なったときは、あとから動いた方が「別の実行が動いています」で失敗します。
 
 ## 注意
 - steamcmd のログイン情報が切れると `nightly.ps1` は「ログインできませんでした」で止まる(標準入力を空にして起動するので、パスワードの入力待ちにはならない)。`steam-login.ps1` でログインし直してもらう。

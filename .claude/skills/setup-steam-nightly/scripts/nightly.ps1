@@ -20,20 +20,28 @@
   ビルドだけ行い、Steam にはアップロードしない(記録も更新しない)。
 .PARAMETER Preview
   steamcmd のプレビュービルドにする(Steam には何も送らない。VDF と手順の確認用)。
+.PARAMETER Branch
+  config.json の branch のかわりにこのブランチをビルドする(手動で別のブランチを試すとき用)。
+  アップロード先(set_live)は同じなので、次の定期実行では config.json のブランチがビルドし直されます。
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File nightly.ps1 -Config C:\local\cicd\itomon-survivors\config.json -Force -SkipUpload
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File nightly.ps1 -Config C:\local\cicd\itomon-survivors\config.json -Branch develop -Force
 #>
 [CmdletBinding()]
 param(
     [string]$Config,
     [switch]$Force,
     [switch]$SkipUpload,
-    [switch]$Preview
+    [switch]$Preview,
+    [string]$Branch
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
+# git の出力(コミットのメッセージなど)を UTF-8 として読む。GitHub Actions から動かしたときのログもこれで化けない
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
 
 # ---------------------------------------------------------------- 設定の読み込み
 if (-not $Config) {
@@ -60,7 +68,11 @@ $StateDir   = Join-Path $WorkRoot 'state'
 $SteamDir   = Join-Path $WorkRoot 'steam'
 foreach ($d in @($LogDir, $StateDir, $SteamDir)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 
-$Branch        = Get-Opt $cfg 'branch' 'main'
+if (-not $Branch) { $Branch = Get-Opt $cfg 'branch' 'main' }
+# 外(GitHub Actions の入力など)から渡されるので、ブランチ名として普通の文字だけを通す
+if ($Branch -notmatch '^[A-Za-z0-9][A-Za-z0-9._/-]*$' -or $Branch -match '\.\.|//|\.lock$|/$') {
+    throw "ブランチ名が正しくありません: $Branch"
+}
 $ProjectSubdir = Get-Opt $cfg 'project_subdir' '.'
 $ExecuteMethod = Get-Opt $cfg 'execute_method' 'CI.Build'
 [string[]]$BuildArgs    = Get-Opt $cfg 'build_args' @()
