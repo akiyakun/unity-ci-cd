@@ -5,10 +5,22 @@ import signal
 import argparse
 import json
 import subprocess
+import xml.etree.ElementTree as ElementTree
 
 
 # 時間切れで run_tests.py が Unity を終了させたときの終了コード
 TIMEOUT_EXIT_CODE = 124
+
+
+# 制限時間(分)の既定値。run_tests.bat からは引数で渡せないので、CI の設定で変えるときは環境変数を使う
+def default_timeout(env_name, minutes):
+  value = os.environ.get(env_name, '').strip()
+  if not value: return minutes
+  try:
+    return int(value)
+  except ValueError:
+    print("環境変数 {} が整数ではないので、{} 分にします: {}".format(env_name, minutes, value), flush=True)
+    return minutes
 
 
 # def load_cicd_config():
@@ -27,10 +39,10 @@ def parse_args():
     help='テスト前のインポートだけの起動を省略する')
   # CI のジョブのタイムアウト(GitLab の既定は 1 時間)より先に切れるようにしておく
   # ジョブのタイムアウトで打ち切られると Unity が残り、次のジョブが起動できなくなるため
-  parser.add_argument('--importTimeout', type=int, default=30,
-    help='インポートだけの起動の制限時間(分)。0 で無制限')
-  parser.add_argument('--testTimeout', type=int, default=20,
-    help='テストの起動の制限時間(分)。0 で無制限')
+  parser.add_argument('--importTimeout', type=int, default=default_timeout('CICD_IMPORT_TIMEOUT', 30),
+    help='インポートだけの起動の制限時間(分)。0 で無制限。既定は環境変数 CICD_IMPORT_TIMEOUT、無ければ 30')
+  parser.add_argument('--testTimeout', type=int, default=default_timeout('CICD_TEST_TIMEOUT', 20),
+    help='テストの起動の制限時間(分)。0 で無制限。既定は環境変数 CICD_TEST_TIMEOUT、無ければ 20')
   # parser.add_argument('--override', action='store_true',
   #   help='既に存在する場合でも作成しなおす')
 
@@ -44,6 +56,43 @@ def print_log_tail(log_file):
     lines = f.readlines()
   print("---- {} (last 400 lines) ----".format(log_file))
   print(''.join(lines[-400:]))
+
+
+# テストの結果(NUnit の XML)から、件数と落ちたテストの名前・メッセージを表示
+# ログの末尾だけでは、どのテストが落ちたか分からないことがあるため
+def print_test_summary(results_file, max_failures=50, max_lines=20):
+  print("---- test results ----")
+  if not os.path.exists(results_file):
+    print("テストの結果のファイルがありません(テストが最後まで動いていません): {}".format(results_file), flush=True)
+    return
+  try:
+    root = ElementTree.parse(results_file).getroot()
+  except (ElementTree.ParseError, OSError) as e:
+    print("テストの結果のファイルを読めませんでした: {}".format(e), flush=True)
+    return
+
+  print("total: {}, passed: {}, failed: {}, skipped: {}, duration: {}s".format(
+    *(root.get(name, '?') for name in ('total', 'passed', 'failed', 'skipped', 'duration'))))
+
+  # クラス全体の準備・片付け(OneTimeSetUp など)の失敗は test-suite に付く
+  # 中のテストが落ちただけの test-suite(site が Child)と、準備の失敗に巻き込まれたテスト(site が Parent)は除く
+  failures = [
+    node for node in root.iter()
+    if node.tag in ('test-case', 'test-suite') and node.get('result') == 'Failed'
+      and node.get('site') != 'Parent'
+      and (node.tag == 'test-case' or node.get('site') not in (None, 'Child'))
+  ]
+  for node in failures[:max_failures]:
+    print("[FAILED] {}".format(node.get('fullname') or node.get('name')))
+    for tag in ('message', 'stack-trace'):
+      lines = (node.findtext('failure/' + tag) or '').strip().splitlines()
+      for line in lines[:max_lines]:
+        print("    {}".format(line))
+      if len(lines) > max_lines:
+        print("    ...(残り {} 行)".format(len(lines) - max_lines))
+  if len(failures) > max_failures:
+    print("...(残り {} 件)".format(len(failures) - max_failures))
+  sys.stdout.flush()
 
 
 # Unity.exe は子プロセス(シェーダーのコンパイラなど)を持つので、まとめて終了させる
@@ -191,6 +240,10 @@ if __name__ == "__main__":
       print("インポート段階で失敗しました(終了コード {})。テストは実行していません。".format(import_code))
       sys.exit(import_code)
 
+  # Unity が途中で落ちたときに前回の結果を表示しないように、先に消しておく
+  if os.path.exists(test_results):
+    os.remove(test_results)
+
   # Unityで実行
   print("---- tests ----", flush=True)
   # Unity -runTests の終了コード: 2=テスト失敗, 3=実行エラー
@@ -217,6 +270,7 @@ if __name__ == "__main__":
   )
 
   print_log_tail(log_file)
+  print_test_summary(test_results)
 
   if return_code != 0:
     sys.exit(return_code)
