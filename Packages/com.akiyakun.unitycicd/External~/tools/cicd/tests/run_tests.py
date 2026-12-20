@@ -58,11 +58,24 @@ def print_log_tail(log_file):
   print(''.join(lines[-400:]))
 
 
+# Unity が途中で終わったときに前回の結果を表示しないように、起動の前に消しておく
+# ほかのプロセスがつかんでいて消せないときは、残ったファイルの更新時刻を返す(テストは続ける)
+def remove_old_results(results_file):
+  try:
+    os.remove(results_file)
+  except FileNotFoundError:
+    pass
+  except OSError as e:
+    print("前回のテストの結果のファイルを消せませんでした: {}".format(e), flush=True)
+    return os.path.getmtime(results_file)
+  return None
+
+
 # テストの結果(NUnit の XML)から、件数と落ちたテストの名前・メッセージを表示
 # ログの末尾だけでは、どのテストが落ちたか分からないことがあるため
-def print_test_summary(results_file, max_failures=50, max_lines=20):
+def print_test_summary(results_file, old_mtime=None, max_failures=50, max_lines=20, max_columns=1000):
   print("---- test results ----")
-  if not os.path.exists(results_file):
+  if not os.path.exists(results_file) or os.path.getmtime(results_file) == old_mtime:
     print("テストの結果のファイルがありません(テストが最後まで動いていません): {}".format(results_file), flush=True)
     return
   try:
@@ -71,27 +84,30 @@ def print_test_summary(results_file, max_failures=50, max_lines=20):
     print("テストの結果のファイルを読めませんでした: {}".format(e), flush=True)
     return
 
-  print("total: {}, passed: {}, failed: {}, skipped: {}, duration: {}s".format(
-    *(root.get(name, '?') for name in ('total', 'passed', 'failed', 'skipped', 'duration'))))
+  print("total: {}, passed: {}, failed: {}, inconclusive: {}, skipped: {}, duration: {}s".format(
+    *(root.get(name, '?') for name in ('total', 'passed', 'failed', 'inconclusive', 'skipped', 'duration'))))
 
-  # クラス全体の準備・片付け(OneTimeSetUp など)の失敗は test-suite に付く
-  # 中のテストが落ちただけの test-suite(site が Child)と、準備の失敗に巻き込まれたテスト(site が Parent)は除く
+  # クラス全体の準備・片付け(OneTimeSetUp など)の失敗は test-suite に付く(UnityOneTimeSetUp では site が無いことがある)
+  # 中のテストが落ちただけの test-suite(site が Child)、準備の失敗に巻き込まれたもの(site が Parent)、
+  # 中断したときに親まで失敗になった test-suite(label が Cancelled)は除く
   failures = [
     node for node in root.iter()
     if node.tag in ('test-case', 'test-suite') and node.get('result') == 'Failed'
-      and node.get('site') != 'Parent'
-      and (node.tag == 'test-case' or node.get('site') not in (None, 'Child'))
+      and node.get('site') not in ('Child', 'Parent')
+      and (node.tag == 'test-case' or node.get('label') != 'Cancelled')
   ]
   for node in failures[:max_failures]:
     print("[FAILED] {}".format(node.get('fullname') or node.get('name')))
     for tag in ('message', 'stack-trace'):
       lines = (node.findtext('failure/' + tag) or '').strip().splitlines()
       for line in lines[:max_lines]:
-        print("    {}".format(line))
+        print("    {}".format(line if len(line) <= max_columns else line[:max_columns] + "..."))
       if len(lines) > max_lines:
         print("    ...(残り {} 行)".format(len(lines) - max_lines))
   if len(failures) > max_failures:
     print("...(残り {} 件)".format(len(failures) - max_failures))
+  if not failures and root.get('result', '').startswith('Failed'):
+    print("落ちたテストを見つけられませんでした。結果のファイルを確認してください: {}".format(results_file))
   sys.stdout.flush()
 
 
@@ -216,6 +232,7 @@ if __name__ == "__main__":
   os.makedirs(os.path.join(project_path, 'Logs'), exist_ok=True)
 
   kill_stale_unity(project_path)
+  old_results_mtime = remove_old_results(test_results)
 
   # インポートだけ先に済ませる
   # Library/ が空の初回は、インポートの後処理でシーンが変更扱いになり、
@@ -239,10 +256,6 @@ if __name__ == "__main__":
       print_log_tail(import_log_file)
       print("インポート段階で失敗しました(終了コード {})。テストは実行していません。".format(import_code))
       sys.exit(import_code)
-
-  # Unity が途中で落ちたときに前回の結果を表示しないように、先に消しておく
-  if os.path.exists(test_results):
-    os.remove(test_results)
 
   # Unityで実行
   print("---- tests ----", flush=True)
@@ -270,7 +283,7 @@ if __name__ == "__main__":
   )
 
   print_log_tail(log_file)
-  print_test_summary(test_results)
+  print_test_summary(test_results, old_results_mtime)
 
   if return_code != 0:
     sys.exit(return_code)
