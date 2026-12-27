@@ -93,9 +93,9 @@ var text = await UnityCICD.BuildInfo.LoadTextAsync(cancellationToken);
 # 「Development Build」の文字
 パッケージ 1.7.0 から、Development Build のとき画面の右下に出る「Development Build」の文字を、既定で出さないようにしました(`Runtime/DevelopmentWatermark.cs`)。文字の表示だけを変えるので、スクリプトのデバッグなど Development Build の機能はそのまま使えます。
 
-* 出すときは、ビルドメニューの `Show Watermark` をオンにします(`Development Build` がオンのときだけ選べます。設定は PC ごとに覚えます)
-* コマンドラインでは `--options ShowDevelopmentWatermark` を付けます
-* ビルドメニューを使わずに Unity の Build Profiles からビルドしたときも、文字は出ません
+* 出すときは、ビルドメニューの `Show Watermark` をオンにします(`Development Build` がオンのときだけ選べます。設定はプロジェクトの `Library/` に、プラットフォームごとに覚えます)
+* コマンドラインでは、Unity に渡す引数(`CI.Build` の引数)に `--options ShowDevelopmentWatermark` を付けます(`tools/build/unity.py` からは渡せません)
+* ビルドメニューを使わずに Unity の Build Profiles からビルドしたときも、文字は出ません。出すときは、Player Settings の Scripting Define Symbols に `__SHOW_DEVELOPMENT_WATERMARK__` を足します
 
 # シンボル
 __DEBUG__
