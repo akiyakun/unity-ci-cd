@@ -42,6 +42,11 @@ namespace UnityCICD.Editor
         // CICDOptionData: null
         public const string ScriptDebugging = "ScriptDebugging";
 
+        // Development Build のとき画面の右下に出る「Development Build」の文字を出します（付けなければ出しません）
+        // __SHOW_DEVELOPMENT_WATERMARK__ が定義されます
+        // CICDOptionData: null
+        public const string ShowDevelopmentWatermark = "ShowDevelopmentWatermark";
+
         // aflライブラリのInAppDebugが有効になります
         // CICDOptionData: null
         public const string InAppDebug = "InAppDebug";

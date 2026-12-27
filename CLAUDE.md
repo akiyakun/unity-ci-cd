@@ -6,7 +6,7 @@ Unity 用の CI/CD パッケージです。目的は、Unity プロジェクト�
 ## 構成
 * `Packages/com.akiyakun.unitycicd` : パッケージ本体
   * `Editor/` : ビルドメニュー、コマンドラインビルド、設定読み込みなど
-  * `Runtime/` : 実行中に使うもの(アセンブリ `UnityCICD.Runtime`)。今は、ビルド情報(`build_info.txt`)を読む `BuildInfo` だけ
+  * `Runtime/` : 実行中に使うもの(アセンブリ `UnityCICD.Runtime`)。ビルド情報(`build_info.txt`)を読む `BuildInfo` と、「Development Build」の文字を消す `DevelopmentWatermark`
   * `External~/tools` : ビルド・テスト用スクリプト。Editor 起動時に `CICDSetup` がプロジェクト直下の `tools/` にコピーします
     * プロジェクトの `tools/cicd/cicd_version` が `CICDConfig.CurrentVersion` より古いとき(またはファイルが無いとき)に上書きコピーします。新しいとき(古いパッケージ)はコピーせず警告します
     * `tools/unity_yaml_diff` は、Editor 起動時に `UnityYamlDiffGitSetup` が git の textconv に登録します(ツールの README の「設定」)

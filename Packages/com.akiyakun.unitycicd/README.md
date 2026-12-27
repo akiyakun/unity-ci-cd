@@ -90,6 +90,13 @@ var text = await UnityCICD.BuildInfo.LoadTextAsync(cancellationToken);
 * 使うアセンブリの `references` に `UnityCICD.Runtime` を足します(`autoReferenced` は false)。UnityWebRequest を使うので、パッケージの依存に `com.unity.modules.unitywebrequest` を入れています
 * afl(0.4.0 以上)の `UIBuildInfoView`(画面の隅に出すプレハブ)とデバッグメニューは、これで読んで表示します(afl の `docs~/BuildInfo/_Index_BuildInfo.md`)
 
+# 「Development Build」の文字
+パッケージ 1.7.0 から、Development Build のとき画面の右下に出る「Development Build」の文字を、既定で出さないようにしました(`Runtime/DevelopmentWatermark.cs`)。文字の表示だけを変えるので、スクリプトのデバッグなど Development Build の機能はそのまま使えます。
+
+* 出すときは、ビルドメニューの `Show Watermark` をオンにします(`Development Build` がオンのときだけ選べます。設定は PC ごとに覚えます)
+* コマンドラインでは `--options ShowDevelopmentWatermark` を付けます
+* ビルドメニューを使わずに Unity の Build Profiles からビルドしたときも、文字は出ません
+
 # シンボル
 __DEBUG__
 デバッグビルド(Debug)のときに定義される。
@@ -102,6 +109,9 @@ __PUBLISH__
 
 __INAPPDEBUG__
 InAppDebug オプションを付けてビルドしたときに定義される(Debug・Release のみ)。
+
+__SHOW_DEVELOPMENT_WATERMARK__
+ShowDevelopmentWatermark オプションを付けてビルドしたときに定義される(上の「「Development Build」の文字」)。
 
 __TESTS__
 テスト用。Debug・Release・Publish のビルドでは外される。

@@ -18,6 +18,7 @@ namespace UnityCICD.Editor
 
         bool isDevelopmentBuild;
         bool isWaitForManagedDebugger;
+        bool isShowDevelopmentWatermark;
         bool isInAppDebug;
         bool isCleanBuild;
         bool isIncrementBuildNumber;
@@ -84,6 +85,9 @@ namespace UnityCICD.Editor
             InnerSaveSettings();
         }
 
+        static readonly GUIContent showDevelopmentWatermarkLabel = new(
+            "Show Watermark", "画面の右下に「Development Build」の文字を出す");
+
         private UnityEngine.GUIContent[] buildModeDisplayedOptions = new[]
         {
             new UnityEngine.GUIContent("Debug"),
@@ -130,6 +134,7 @@ namespace UnityCICD.Editor
             }
             EditorGUI.BeginDisabledGroup(isDevelopmentBuild == false);
             isWaitForManagedDebugger = EditorGUILayout.Toggle("Wait For Managed Debugger", isWaitForManagedDebugger);
+            isShowDevelopmentWatermark = EditorGUILayout.Toggle(showDevelopmentWatermarkLabel, isShowDevelopmentWatermark);
             EditorGUI.EndDisabledGroup();
 
             isInAppDebug = EditorGUILayout.Toggle("In App Debug", isInAppDebug);
@@ -241,6 +246,11 @@ namespace UnityCICD.Editor
             if (isDevelopmentBuild)
             {
                 buildOptions.Options.Add(CICDPlatformBuildOptions.ScriptDebugging, null);
+
+                if (isShowDevelopmentWatermark)
+                {
+                    buildOptions.Options.Add(CICDPlatformBuildOptions.ShowDevelopmentWatermark, null);
+                }
             }
 
             if (isInAppDebug)
@@ -349,6 +359,7 @@ namespace UnityCICD.Editor
 
             isDevelopmentBuild = userSettings.GetConfigBool("isDevelopmentBuild", true);
             isWaitForManagedDebugger = userSettings.GetConfigBool("isWaitForManagedDebugger", false);
+            isShowDevelopmentWatermark = userSettings.GetConfigBool("isShowDevelopmentWatermark", false);
             isInAppDebug = userSettings.GetConfigBool("isInAppDebug", true);
             isCleanBuild = userSettings.GetConfigBool("isCleanBuild", false);
 
@@ -368,6 +379,7 @@ namespace UnityCICD.Editor
 
             userSettings.SetConfigBool("isDevelopmentBuild", isDevelopmentBuild);
             userSettings.SetConfigBool("isWaitForManagedDebugger", isWaitForManagedDebugger);
+            userSettings.SetConfigBool("isShowDevelopmentWatermark", isShowDevelopmentWatermark);
             userSettings.SetConfigBool("isInAppDebug", isInAppDebug);
             userSettings.SetConfigBool("isCleanBuild", isCleanBuild);
 

@@ -442,6 +442,16 @@ namespace UnityCICD.Editor
                 SymbolEditor.RemoveSymbol("__INAPPDEBUG__");
             }
 
+            // 「Development Build」の文字を出すか(Runtime/DevelopmentWatermark.cs が見る)
+            if (BuildOptions.HasOption(CICDPlatformBuildOptions.ShowDevelopmentWatermark))
+            {
+                SymbolEditor.AddSymbol("__SHOW_DEVELOPMENT_WATERMARK__");
+            }
+            else
+            {
+                SymbolEditor.RemoveSymbol("__SHOW_DEVELOPMENT_WATERMARK__");
+            }
+
             switch (BuildOptions.BuildMode)
             {
                 case CICDBuildMode.Current:
