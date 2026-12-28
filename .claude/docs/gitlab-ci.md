@@ -54,6 +54,11 @@ Packages/com.example.lib|libs/com.example.lib
 
 ジョブのログには `run_tests.py` が Unity のログの末尾400行と、テストの件数・落ちたテストの名前とメッセージ(1.2.10 から)を表示します。全体を見たいときは artifacts からダウンロードします。
 
+## Unity Search の索引作り
+環境変数 `CI` があるとき、`run_tests.py` は Unity を起動する前に、プロジェクトの `UserSettings/Search.settings` を `indexOnEditorStartup = false` だけに書き換えます。Unity Search が起動のときに索引を作り始め、その途中で Unity が終わったりスクリプトを読み込み直したりすると、Unity が落ちることがあるためです。開発者の PC(`CI` が無いとき)では何もしません。
+`run_tests.py` を使わずに CI で Unity を起動するときは、起動の前に `run_tests.disable_search_indexing(プロジェクトのパス)` を呼びます。
+`UserSettings/Search.index` の `options.disabled` や `roots` を変えても、起動のときの索引作りは止まりません(6000.3.2f1 で確認)。
+
 ## 終了コード
 `run_tests.py` は Unity の終了コードをそのまま返します。ただし、テストが全部通ったあとに Unity が終了時に落ちたとき(結果の XML が全件成功で、ログに `Test run completed. Exiting with code 0` があるのに、終了コードが 0 でないとき)は、警告を出して `0` を返します。
 * `0` : 成功

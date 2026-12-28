@@ -172,6 +172,25 @@ def kill_stale_unity(project_path):
     )
 
 
+# Unity Search が起動のときに始める索引作りを止める
+# CI では索引を使わない。作っている途中で Unity が終わったりスクリプトを読み込み直したりすると、
+# 索引作りのスレッドとぶつかって Unity が落ちることがある
+# 開発者の PC の設定(UserSettings/)を変えないように、CI(環境変数 CI がある)のときだけ行う
+def disable_search_indexing(project_path):
+  if not os.environ.get('CI'): return
+  # 書いていない項目は Unity の既定の値になる(CI では検索の画面を使わないので、ほかの項目は残さない)
+  settings_file = os.path.join(project_path, 'UserSettings', 'Search.settings')
+  try:
+    os.makedirs(os.path.dirname(settings_file), exist_ok=True)
+    with open(settings_file, 'w', encoding='utf-8') as f:
+      f.write('indexOnEditorStartup = false\n')
+  except OSError as e:
+    # 索引作りが始まるだけなので、テストは続ける
+    print("Unity Search の索引作りを止める設定を書けませんでした: {}".format(e), flush=True)
+    return
+  print("Unity Search の索引作りを止めました: {}".format(settings_file), flush=True)
+
+
 # Unity を起動して終了コードを返す。制限時間を過ぎたら Unity を終了させて TIMEOUT_EXIT_CODE を返す
 def run_unity(command, timeout_minutes):
   process = subprocess.Popen(command)
@@ -245,6 +264,7 @@ if __name__ == "__main__":
   os.makedirs(os.path.join(project_path, 'Logs'), exist_ok=True)
 
   kill_stale_unity(project_path)
+  disable_search_indexing(project_path)
   old_results_mtime = remove_old_results(test_results)
 
   # インポートだけ先に済ませる
