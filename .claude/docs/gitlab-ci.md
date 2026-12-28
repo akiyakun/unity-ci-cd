@@ -55,7 +55,7 @@ Packages/com.example.lib|libs/com.example.lib
 ジョブのログには `run_tests.py` が Unity のログの末尾400行と、テストの件数・落ちたテストの名前とメッセージ(1.2.10 から)を表示します。全体を見たいときは artifacts からダウンロードします。
 
 ## 終了コード
-`run_tests.py` は Unity の終了コードをそのまま返します。
+`run_tests.py` は Unity の終了コードをそのまま返します。ただし、テストが全部通ったあとに Unity が終了時に落ちたとき(結果の XML が全件成功で、ログに `Test run completed. Exiting with code 0` があるのに、終了コードが 0 でないとき)は、警告を出して `0` を返します。
 * `0` : 成功
 * `2` : テスト失敗
 * `3` : 実行エラー(コンパイルエラー、ダイアログで止まったなど)

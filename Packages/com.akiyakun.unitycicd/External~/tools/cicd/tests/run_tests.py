@@ -111,6 +111,19 @@ def print_test_summary(results_file, old_mtime=None, max_failures=50, max_lines=
   sys.stdout.flush()
 
 
+# テストが最後まで動いて全部通ったか(結果のファイルと Unity のログの両方で確かめる)
+# テストのあと、Unity が終了するときに落ちて、終了コードが 0 にならないことがあるため(Unity Search の索引作りのスレッドが残っているときなど)
+def is_all_tests_passed(results_file, log_file, old_mtime=None):
+  try:
+    if os.path.getmtime(results_file) == old_mtime: return False
+    root = ElementTree.parse(results_file).getroot()
+    if root.get('result') != 'Passed' or int(root.get('failed', '-1')) != 0 or int(root.get('total', '0')) < 1: return False
+    with open(log_file, 'r', encoding='utf-8', errors='replace') as f:
+      return any('Test run completed. Exiting with code 0' in line for line in f)
+  except (ElementTree.ParseError, OSError, ValueError):
+    return False
+
+
 # Unity.exe は子プロセス(シェーダーのコンパイラなど)を持つので、まとめて終了させる
 def kill_process_tree(pid):
   if os.name == 'nt':
@@ -286,7 +299,12 @@ if __name__ == "__main__":
   print_test_summary(test_results, old_results_mtime)
 
   if return_code != 0:
-    sys.exit(return_code)
+    # 時間切れは、テストが通っていても失敗のまま(Unity が終わらない問題を見逃さないように)
+    if return_code == TIMEOUT_EXIT_CODE or not is_all_tests_passed(test_results, log_file, old_results_mtime):
+      sys.exit(return_code)
+    print("==== 警告 ====")
+    print("テストは全部通ったが、Unity が終了時に落ちた(終了コード {})。テストは成功とみなします。".format(return_code))
+    print("==============", flush=True)
 
   print("complate.")
   sys.exit(0)
