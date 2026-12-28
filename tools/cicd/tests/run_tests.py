@@ -111,13 +111,14 @@ def print_test_summary(results_file, old_mtime=None, max_failures=50, max_lines=
   sys.stdout.flush()
 
 
-# テストが最後まで動いて全部通ったか(結果のファイルと Unity のログの両方で確かめる)
+# テストが最後まで動いて、落ちたテストが無かったか(結果のファイルと Unity のログの両方で確かめる)
 # テストのあと、Unity が終了するときに落ちて、終了コードが 0 にならないことがあるため(Unity Search の索引作りのスレッドが残っているときなど)
 def is_all_tests_passed(results_file, log_file, old_mtime=None):
   try:
     if os.path.getmtime(results_file) == old_mtime: return False
     root = ElementTree.parse(results_file).getroot()
-    if root.get('result') != 'Passed' or int(root.get('failed', '-1')) != 0 or int(root.get('total', '0')) < 1: return False
+    # 無視(Ignore)したテストがあると、落ちたテストが無くても全体の result は Passed にならない(Skipped:Ignored など)
+    if root.get('result', 'Failed').startswith('Failed') or int(root.get('failed', '-1')) != 0 or int(root.get('total', '0')) < 1: return False
     with open(log_file, 'r', encoding='utf-8', errors='replace') as f:
       return any('Test run completed. Exiting with code 0' in line for line in f)
   except (ElementTree.ParseError, OSError, ValueError):
@@ -182,7 +183,7 @@ def disable_search_indexing(project_path):
   settings_file = os.path.join(project_path, 'UserSettings', 'Search.settings')
   try:
     os.makedirs(os.path.dirname(settings_file), exist_ok=True)
-    with open(settings_file, 'w', encoding='utf-8') as f:
+    with open(settings_file, 'w', encoding='utf-8', newline='\n') as f:
       f.write('indexOnEditorStartup = false\n')
   except OSError as e:
     # 索引作りが始まるだけなので、テストは続ける

@@ -33,6 +33,11 @@ GitLab CI(Windows の shell Runner)で実際に起きた症状と原因です。
 * 対策: 1.2.3 から `run_tests.py` に制限時間(`--importTimeout` 既定30分 / `--testTimeout` 既定20分)があり、過ぎたら Unity を子プロセスごと終了させて終了コード `124` で終わります。CI の Windows では起動前に残った Unity も終了させます([gitlab-ci.md](gitlab-ci.md) の「終了コード」参照)。
 * 止まった原因のほうも直します。batchmode(CI の PlayMode テスト)では `Keyboard.current` などの入力デバイスが null になるので、毎フレーム触るコードでは null を確認します(onihime では afl の `DebuggerService` の `NullReferenceException` で Error Pause になっていた)。
 
+## テストは全部通ったのに Unity が終了コード 0 以外で終わる、またはテストが始まる前に Unity が落ちる
+* 症状: Windows では終了コード `3221225477`(アクセス違反)など。スタックに `LMDBIndexStorage::MergeArtifactsBatch`、ログに `[Indexing] Starting Initial Indexing for Assets` や `SearchTask 'Build' thread did not stop` が出る(6000.3.2f1 で確認)。
+* 原因: Unity Search が起動のときに始める索引作りの途中で、Unity が終わったりスクリプトを読み込み直したりして、索引作りのスレッドとぶつかったと見ている。
+* 対策: `run_tests.py` が、CI では起動の前に索引作りを止めます([gitlab-ci.md](gitlab-ci.md) の「Unity Search の索引作り」参照)。それでも終了時に落ちたときは、落ちたテストが無ければ警告を出して成功にします(同「終了コード」参照)。
+
 ## Unity 起動時に「cicd_config.json : Current v1.2.1, File v1.2.0」のエラーログが出る
 * 原因: パッケージを更新したが、プロジェクト直下の `cicd_config.json` の `"version"` が古いまま。
 * 対処: `"version"` をパッケージのバージョンに書き換えます(パッケージの README の「更新手順」参照)。

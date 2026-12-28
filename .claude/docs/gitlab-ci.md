@@ -60,7 +60,7 @@ Packages/com.example.lib|libs/com.example.lib
 `UserSettings/Search.index` の `options.disabled` や `roots` を変えても、起動のときの索引作りは止まりません(6000.3.2f1 で確認)。
 
 ## 終了コード
-`run_tests.py` は Unity の終了コードをそのまま返します。ただし、テストが全部通ったあとに Unity が終了時に落ちたとき(結果の XML が全件成功で、ログに `Test run completed. Exiting with code 0` があるのに、終了コードが 0 でないとき)は、警告を出して `0` を返します。
+`run_tests.py` は Unity の終了コードをそのまま返します。ただし、テストが全部通ったあとに Unity が終了時に落ちたとき(結果の XML に落ちたテストが無く、ログに `Test run completed. Exiting with code 0` があるのに、終了コードが 0 でないとき)は、警告を出して `0` を返します。
 * `0` : 成功
 * `2` : テスト失敗
 * `3` : 実行エラー(コンパイルエラー、ダイアログで止まったなど)
